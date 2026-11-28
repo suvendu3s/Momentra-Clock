@@ -21,6 +21,9 @@ static struct {
     {"tz2_enabled", false, 0},
     {"magic_enabled", false, 0},
     {"magic_pwm", false, 0},
+    {"quiet_en", false, 0},
+    {"quiet_start", false, 0},
+    {"quiet_end", false, 0},
 };
 static struct {
     const char *key;
@@ -216,15 +219,23 @@ int main(void)
     assert(config.feedback_enabled == 1 && config.colon_blink == 0 &&
            config.seconds_animation == CLOCK_SECONDS_NONE && config.brightness == 75 &&
            config.magic_enabled == 1 && config.magic_pwm == 0 &&
+           config.quiet_enabled == 1 && config.quiet_start_hour == 22 && config.quiet_end_hour == 8 &&
            config.alarms[0].hour == 8);
     assert(strcmp(config.timezone_primary, "Asia/Kolkata") == 0 &&
            strcmp(config.timezone_secondary, "Etc/UTC") == 0 && !config.timezone_secondary_enabled);
     config.magic_enabled = 0;
     config.magic_pwm = 1;
+    config.quiet_enabled = 0;
+    config.quiet_start_hour = 23;
+    config.quiet_end_hour = 7;
     assert(clock_store_set(&config) == ESP_OK);
     assert(clock_store_init() == ESP_OK);
     clock_store_get(&config);
-    assert(config.magic_enabled == 0 && config.magic_pwm == 1);
+    assert(config.magic_enabled == 0 && config.magic_pwm == 1 &&
+           config.quiet_enabled == 0 && config.quiet_start_hour == 23 && config.quiet_end_hour == 7);
+    config.quiet_start_hour = 24;
+    assert(clock_store_set(&config) == ESP_ERR_INVALID_ARG);
+    config.quiet_start_hour = 22;
     config.magic_enabled = 2;
     assert(clock_store_set(&config) == ESP_ERR_INVALID_ARG);
     config.magic_enabled = 1;

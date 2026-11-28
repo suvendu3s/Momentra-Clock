@@ -229,6 +229,7 @@ static void alarm_task(void *arg)
     int64_t feedback_end = 0;    /* Deadline for the short confirmation beep. */
     int64_t reminder_start = -1; /* Monotonic start of reminder sound, or absent. */
     bool magic_active = false;
+    bool magic_manual = false;
     bool magic_pwm_active = false;
     int magic_track = -1;
     int last_magic_track = -1;
@@ -249,6 +250,7 @@ static void alarm_task(void *arg)
             active_alarms = 0;
             sound_end = 0;
             magic_active = false;
+            magic_manual = false;
             magic_track = -1;
             pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
         }
@@ -256,6 +258,17 @@ static void alarm_task(void *arg)
         clock_config_t config;
         clock_store_get(&config);
         clock_time_snapshot_t time_state = clock_time_snapshot();
+        bool night_quiet = clock_night_quiet_active(&config, time_state.unix_time, time_state.valid);
+        if (night_quiet) {
+            active_alarms = 0;
+            sound_end = 0;
+            feedback_end = 0;
+            take_beep_request();
+            if (magic_active && !magic_manual) {
+                magic_active = false;
+                magic_track = -1;
+            }
+        }
         clock_events_t events = clock_schedule_check(&schedule, &config,
                                                      time_state.unix_time, time_state.valid);
         int req_track = -1;
@@ -275,6 +288,7 @@ static void alarm_task(void *arg)
                 sound_start = now;
                 sound_end = end;
                 magic_active = false;
+                magic_manual = false;
                 magic_track = -1;
             } else if (err != ESP_OK) {
                 ESP_LOGE(TAG, "Alarm not started; could not persist current settings: %s",
@@ -287,6 +301,7 @@ static void alarm_task(void *arg)
             magic_pwm_active = config.magic_pwm != 0;
             magic_start = now;
             magic_active = true;
+            magic_manual = false;
         } else if (events.hourly && CONFIG_CLOCK_PIN_BUZZER < 0) {
             ESP_LOGW(TAG, "Hourly chime skipped; buzzer GPIO is not configured");
         } else if (events.hourly && sound_end <= now) {
@@ -298,6 +313,7 @@ static void alarm_task(void *arg)
                 sound_start = now;
                 sound_end = now + 2000000;
                 magic_active = false;
+                magic_manual = false;
                 magic_track = -1;
             }
         } else if (manual_magic && CONFIG_CLOCK_PIN_BUZZER >= 0 && !active_alarms && sound_end <= now) {
@@ -306,6 +322,7 @@ static void alarm_task(void *arg)
             magic_pwm_active = (req_pwm >= 0) ? (req_pwm != 0) : (config.magic_pwm != 0);
             magic_start = now;
             magic_active = true;
+            magic_manual = true;
         }
         if (now >= sound_end) {
             active_alarms = 0;
@@ -326,6 +343,7 @@ static void alarm_task(void *arg)
             uint32_t freq = clock_sound_magic_note((unsigned)magic_track, elapsed_ms, &finished);
             if (finished) {
                 magic_active = false;
+                magic_manual = false;
                 magic_track = -1;
                 pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
                 output = false;
@@ -337,16 +355,16 @@ static void alarm_task(void *arg)
             }
         } else {
             pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
-            if (timers.reminder_state == TIMER_RINGING) {
+            if (!night_quiet && timers.reminder_state == TIMER_RINGING) {
                 output = clock_sound_reminder((now - reminder_start) / 1000);
             } else {
-                if (!config.feedback_enabled) {
+                if (!config.feedback_enabled || night_quiet) {
                     take_beep_request();
                     feedback_end = 0;
                 } else if (now >= feedback_end && take_beep_request()) {
                     feedback_end = now + 100000;
                 }
-                output = config.feedback_enabled && now < feedback_end;
+                output = config.feedback_enabled && !night_quiet && now < feedback_end;
             }
         }
         set_status(active_alarms != 0, active_alarms, magic_active, magic_track);

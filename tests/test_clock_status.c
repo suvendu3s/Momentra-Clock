@@ -32,6 +32,7 @@ int main(void)
     status.ringing_mask = 4;
     status.magic_playing = true;
     status.magic_track = 3;
+    status.night_quiet_active = true;
     status.stopwatch_state = TIMER_RUNNING;
     status.stopwatch_ms = 1234;
     status.reminder_state = TIMER_PAUSED;

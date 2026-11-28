@@ -20,6 +20,7 @@ int main(void)
     config.alarms[0] = (clock_alarm_t){1, 5, 30, ALARM_ONCE, 5};
     config.alarms[1] = (clock_alarm_t){1, 5, 30, ALARM_DAILY, 180};
     config.hourly_enabled = 1;
+    config.quiet_enabled = 0;
     assert(clock_config_valid(&config));
 
     clock_schedule_t schedule;
@@ -339,6 +340,36 @@ int main(void)
     assert(clock_sound_magic_note(CLOCK_MAGIC_TRACK_COUNT, 0, &bad_finished) == 0);
     assert(bad_finished);
     assert(!clock_sound_magic_active(CLOCK_MAGIC_TRACK_COUNT, 0));
+
+    /* Night quiet defaults, boundaries, and schedule suppression */
+    clock_config_defaults(&config);
+    assert(config.quiet_enabled == 1 && config.quiet_start_hour == 22 && config.quiet_end_hour == 8);
+    strcpy(config.timezone_primary, "Etc/UTC");
+    config.hourly_enabled = 1;
+    config.magic_enabled = 1;
+    config.alarms[0] = (clock_alarm_t){1, 0, 0, ALARM_DAILY, 10};
+    config.alarms[1] = (clock_alarm_t){1, 8, 0, ALARM_DAILY, 10};
+    assert(!clock_night_quiet_active(&config, 79140, false)); /* invalid time */
+    assert(!clock_night_quiet_active(&config, 79140, true));  /* 21:59 */
+    assert(clock_night_quiet_active(&config, 79200, true));   /* 22:00 */
+    assert(clock_night_quiet_active(&config, 86400, true));   /* 00:00 */
+    assert(clock_night_quiet_active(&config, 115140, true));  /* 07:59 */
+    assert(!clock_night_quiet_active(&config, 115200, true)); /* 08:00 */
+    clock_schedule_init(&schedule);
+    clock_events_t q_ev = clock_schedule_check(&schedule, &config, 86400, true); /* 00:00 */
+    assert(q_ev.alarms == 0 && !q_ev.hourly && !q_ev.magic);
+    q_ev = clock_schedule_check(&schedule, &config, 115200, true); /* 08:00 */
+    assert(q_ev.alarms == 2 && q_ev.hourly);
+    config.quiet_start_hour = 13;
+    config.quiet_end_hour = 15;
+    assert(!clock_night_quiet_active(&config, 12 * 3600 + 59 * 60, true));
+    assert(clock_night_quiet_active(&config, 13 * 3600, true));
+    assert(clock_night_quiet_active(&config, 14 * 3600 + 59 * 60, true));
+    assert(!clock_night_quiet_active(&config, 15 * 3600, true));
+    config.quiet_end_hour = 13;
+    assert(!clock_night_quiet_active(&config, 13 * 3600, true));
+    config.quiet_start_hour = 24;
+    assert(!clock_config_valid(&config));
 
     puts("clock logic tests passed");
     return 0;

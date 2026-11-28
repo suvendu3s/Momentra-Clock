@@ -298,6 +298,7 @@ footer a{color:var(--accent)}
                   <span id="network-summary" class="pill">Wi-Fi: checking</span>
                   <span id="alarm-summary" class="pill">Alarms: checking</span>
                   <span id="chime-summary" class="pill">Chime: checking</span>
+                  <span id="night-quiet-pill" class="pill">Night Quiet: 10 PM–8 AM</span>
                   <span id="magic-summary" class="pill accent">Next Magic: —</span>
                 </div>
               </div>
@@ -425,12 +426,21 @@ footer a{color:var(--accent)}
                     <label class="field">Magic buzzer mode
                       <select name="magic_pwm"><option value="0">Active buzzer (rhythm)</option><option value="1">Passive PWM (pitched)</option></select>
                     </label>
+                    <label class="field">Night quiet mode
+                      <select name="quiet_enabled"><option value="1">On (Silence all night sounds)</option><option value="0">Off</option></select>
+                    </label>
+                    <label class="field">Quiet from
+                      <select name="quiet_start_hour"></select>
+                    </label>
+                    <label class="field">Quiet until
+                      <select name="quiet_end_hour"></select>
+                    </label>
                     <div class="field full">Button sound feedback
                       <input type="hidden" name="feedback_enabled">
                       <div style="margin-top:5px"><button id="feedback-toggle" type="button" class="secondary" aria-pressed="false">Feedback: Off</button></div>
                     </div>
                   </div>
-                  <p class="hint">Alarms and chimes use the primary timezone. Seconds animations require a shorter font and pause during two-zone display.</p>
+                  <p class="hint">Alarms and chimes use the primary timezone. Night quiet mutes alarms, chimes, auto music, timer rings, and confirmation beeps during your selected hours. Seconds animations require a shorter font and pause during two-zone display.</p>
                   <div style="margin-top:14px"><button class="primary">Save settings</button></div>
                 </fieldset>
               </form>
@@ -584,6 +594,11 @@ if ($('backdrop')) $('backdrop').onclick = () => $('app').classList.remove('open
 
 const duration = $('duration');
 for (const n of [5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300]) duration.add(new Option(n + ' seconds', n));
+function fmtHour(h) { const hr = ((h % 24) + 24) % 24; return (hr % 12 || 12) + ':00 ' + (hr < 12 ? 'AM' : 'PM'); }
+for (const name of ['quiet_start_hour', 'quiet_end_hour']) {
+  const sel = $('settings').elements[name];
+  if (sel && typeof sel.add === 'function') for (let h = 0; h < 24; h++) sel.add(new Option(fmtHour(h), h));
+}
 const reminderParts = ['reminder-hours', 'reminder-minutes', 'reminder-secs'];
 for (const [index, id] of reminderParts.entries()) {
   for (let n = 0; n <= (index === 0 ? 24 : 59); n++) $(id).add(new Option(String(n).padStart(2, '0'), n));
@@ -790,6 +805,12 @@ function renderStatus() {
   $('alarm-summary').textContent = enabled + (enabled === 1 ? ' alarm on' : ' alarms on');
   if ($('sb-alarm-badge')) { $('sb-alarm-badge').textContent = String(enabled); $('sb-alarm-badge').hidden = enabled === 0 && !data.ringing; $('sb-alarm-badge').classList.toggle('alert', !!data.ringing); }
   $('chime-summary').textContent = 'Chime: ' + (data.hourly_enabled ? 'on' : 'off');
+  if ($('night-quiet-pill')) {
+    const qOn = data.quiet_enabled !== 0;
+    const qs = data.quiet_start_hour ?? 22, qe = data.quiet_end_hour ?? 8;
+    const shortHr = h => (h % 12 || 12) + (h < 12 ? ' AM' : ' PM');
+    $('night-quiet-pill').textContent = !qOn ? 'Night Quiet: Off' : 'Night Quiet: ' + shortHr(qs) + '–' + shortHr(qe) + (data.night_quiet_active ? ' (Muted)' : '');
+  }
   if ($('magic-auto-pill')) $('magic-auto-pill').textContent = 'Auto Music: ' + (data.magic_enabled === 0 ? 'Off' : 'On');
   if ($('magic-pwm-pill')) $('magic-pwm-pill').textContent = data.magic_pwm ? 'Mode: Passive PWM' : 'Mode: Active Rhythm';
   const mp = Boolean(data.magic_playing);
@@ -937,6 +958,7 @@ async function refresh() {
     renderStatus();
     if (!populated || !settingsDirty) {
       fill($('settings'), {...data, magic_enabled: data.magic_enabled ?? 1, magic_pwm: data.magic_pwm ?? 0,
+        quiet_enabled: data.quiet_enabled ?? 1, quiet_start_hour: data.quiet_start_hour ?? 22, quiet_end_hour: data.quiet_end_hour ?? 8,
         format_12h: data.timezone_secondary_enabled ? 0 : data.format_12h,
         font: data.font >= 2 && data.font <= 4 ? 0 : data.font});
       brightnessLabel();

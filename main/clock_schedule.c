@@ -8,6 +8,27 @@ void clock_schedule_init(clock_schedule_t *schedule)
     schedule->timezone[0] = '\0';
 }
 
+bool clock_night_quiet_active(const clock_config_t *config, int64_t unix_seconds,
+                              bool time_valid)
+{
+    if (!config || !config->quiet_enabled || !time_valid || unix_seconds < 0) {
+        return false;
+    }
+    int32_t offset;
+    if (!clock_timezone_offset(config->timezone_primary, unix_seconds, &offset)) {
+        return false;
+    }
+    int64_t local_seconds = unix_seconds + offset;
+    int64_t minute = local_seconds >= 0 ? local_seconds / 60 : (local_seconds - 59) / 60;
+    unsigned minute_of_day = (unsigned)((minute % (24 * 60) + 24 * 60) % (24 * 60));
+    unsigned hour = minute_of_day / 60;
+    unsigned start = config->quiet_start_hour;
+    unsigned end = config->quiet_end_hour;
+    if (start == end) return false;
+    if (start < end) return hour >= start && hour < end;
+    return hour >= start || hour < end;
+}
+
 clock_events_t clock_schedule_check(clock_schedule_t *schedule, const clock_config_t *config,
                                     int64_t unix_seconds, bool time_valid)
 {
@@ -29,6 +50,9 @@ clock_events_t clock_schedule_check(clock_schedule_t *schedule, const clock_conf
         return events;
     }
     schedule->last_minute = minute;
+    if (clock_night_quiet_active(config, unix_seconds, time_valid)) {
+        return events;
+    }
     unsigned minute_of_day = (minute % (24 * 60) + 24 * 60) % (24 * 60);
     unsigned hour = minute_of_day / 60;
     unsigned minute_of_hour = minute_of_day % 60;

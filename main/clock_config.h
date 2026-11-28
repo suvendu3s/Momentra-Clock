@@ -51,6 +51,9 @@ typedef struct {
     uint8_t timezone_secondary_enabled;
     uint8_t magic_enabled;     /**< Enable interesting-time random music. */
     uint8_t magic_pwm;         /**< 0 for active ON/OFF buzzer, 1 for passive PWM notes. */
+    uint8_t quiet_enabled;     /**< Silence scheduled, timer and feedback sounds at night. */
+    uint8_t quiet_start_hour;  /**< Night quiet start hour, 0-23 (default 22 = 10 PM). */
+    uint8_t quiet_end_hour;    /**< Night quiet end hour, 0-23 (default 8 = 8 AM). */
 } clock_config_t;
 
 /** Initialize *config with safe defaults, including disabled alarms.

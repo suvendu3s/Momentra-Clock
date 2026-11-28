@@ -139,10 +139,14 @@ bool clock_status_json(const clock_status_t *status, char *buffer, size_t capaci
         ",\"timezone_secondary_enabled\":%u,\"timezone_primary_offset\":%s,"
         "\"timezone_secondary_offset\":%s,"
         "\"magic_enabled\":%u,\"magic_pwm\":%u,"
-        "\"magic_playing\":%s,\"magic_track\":%d,\"alarms\":[",
+        "\"magic_playing\":%s,\"magic_track\":%d,"
+        "\"quiet_enabled\":%u,\"quiet_start_hour\":%u,\"quiet_end_hour\":%u,"
+        "\"night_quiet_active\":%s,\"alarms\":[",
         config->timezone_secondary_enabled, offset1, offset2,
         config->magic_enabled, config->magic_pwm,
-        status->magic_playing ? "true" : "false", magic_track);
+        status->magic_playing ? "true" : "false", magic_track,
+        config->quiet_enabled, config->quiet_start_hour, config->quiet_end_hour,
+        status->night_quiet_active ? "true" : "false");
     if (length < 0 || (size_t)length >= capacity - used) return false;
     /* snprintf reports the required size even on truncation. Check every
      * append before advancing the cursor, including space for the final NUL. */

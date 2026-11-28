@@ -90,6 +90,9 @@ esp_err_t clock_store_init(void)
     if (err == ESP_OK) err = read_optional_u8(handle, "tz2_enabled", &current.timezone_secondary_enabled);
     if (err == ESP_OK) err = read_optional_u8(handle, "magic_enabled", &current.magic_enabled);
     if (err == ESP_OK) err = read_optional_u8(handle, "magic_pwm", &current.magic_pwm);
+    if (err == ESP_OK) err = read_optional_u8(handle, "quiet_en", &current.quiet_enabled);
+    if (err == ESP_OK) err = read_optional_u8(handle, "quiet_start", &current.quiet_start_hour);
+    if (err == ESP_OK) err = read_optional_u8(handle, "quiet_end", &current.quiet_end_hour);
     nvs_close(handle);
     if (err != ESP_OK) {
         return err;
@@ -142,6 +145,15 @@ static esp_err_t commit_update(const clock_config_t *old, const clock_config_t *
         }
         if (err == ESP_OK && old->magic_pwm != config->magic_pwm) {
             err = nvs_set_u8(handle, "magic_pwm", config->magic_pwm);
+        }
+        if (err == ESP_OK && old->quiet_enabled != config->quiet_enabled) {
+            err = nvs_set_u8(handle, "quiet_en", config->quiet_enabled);
+        }
+        if (err == ESP_OK && old->quiet_start_hour != config->quiet_start_hour) {
+            err = nvs_set_u8(handle, "quiet_start", config->quiet_start_hour);
+        }
+        if (err == ESP_OK && old->quiet_end_hour != config->quiet_end_hour) {
+            err = nvs_set_u8(handle, "quiet_end", config->quiet_end_hour);
         }
         if (err == ESP_OK) {
             err = nvs_commit(handle);

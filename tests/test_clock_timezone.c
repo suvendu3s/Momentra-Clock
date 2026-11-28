@@ -48,6 +48,10 @@ int main(void)
     config.alarms[0] = (clock_alarm_t){1, 1, 30, ALARM_DAILY, 10};
     clock_schedule_t schedule;
     clock_schedule_init(&schedule);
+    /* Night quiet (default 22:00-08:00) suppresses the 01:30 alarm until disabled. */
+    assert(clock_schedule_check(&schedule, &config, 1793511000, true).alarms == 0);
+    config.quiet_enabled = 0;
+    clock_schedule_init(&schedule);
     assert(clock_schedule_check(&schedule, &config, 1793511000, true).alarms == 1);
     assert(clock_schedule_check(&schedule, &config, 1793514600, true).alarms == 0);
     strcpy(config.timezone_primary, "Etc/UTC");

@@ -4,16 +4,11 @@
 #include <string.h>
 
 typedef struct {
-    char name[CLOCK_TIMEZONE_NAME_SIZE];
-    int32_t initial_offset;
-    uint32_t first;
+    uint16_t name_off;
+    uint16_t first;
     uint16_t count;
+    uint8_t initial_off;
 } timezone_entry_t;
-
-typedef struct {
-    uint32_t utc;
-    int32_t offset;
-} timezone_transition_t;
 
 #include "clock_timezone_data.inc"
 
@@ -24,7 +19,7 @@ size_t clock_timezone_count(void)
 
 const char *clock_timezone_name(size_t index)
 {
-    return index < clock_timezone_count() ? zones[index].name : NULL;
+    return index < clock_timezone_count() ? &zone_names[zones[index].name_off] : NULL;
 }
 
 static const timezone_entry_t *find_timezone(const char *name)
@@ -33,7 +28,7 @@ static const timezone_entry_t *find_timezone(const char *name)
     size_t low = 0, high = clock_timezone_count();
     while (low < high) {
         size_t mid = low + (high - low) / 2;
-        int cmp = strcmp(name, zones[mid].name);
+        int cmp = strcmp(name, &zone_names[zones[mid].name_off]);
         if (cmp == 0) return &zones[mid];
         if (cmp < 0) high = mid;
         else low = mid + 1;
@@ -53,10 +48,10 @@ bool clock_timezone_offset(const char *name, int64_t unix_seconds, int32_t *offs
     size_t low = 0, high = zone->count;
     while (low < high) {
         size_t mid = low + (high - low) / 2;
-        if (transitions[zone->first + mid].utc <= (uint64_t)unix_seconds) low = mid + 1;
+        if (trans_utc[zone->first + mid] <= (uint64_t)unix_seconds) low = mid + 1;
         else high = mid;
     }
-    *offset = low ? transitions[zone->first + low - 1].offset : zone->initial_offset;
+    *offset = low ? zone_offsets[trans_off[zone->first + low - 1]] : zone_offsets[zone->initial_off];
     return true;
 }
 
@@ -83,9 +78,9 @@ bool clock_timezone_next_alarm(const char *name, int64_t now, unsigned hour,
         if (i == 0) {
             candidate_offset = current;
         } else {
-            const timezone_transition_t *transition = &transitions[zone->first + i - 1];
-            if (transition->utc <= now || transition->utc > now + 4 * INT64_C(86400)) continue;
-            candidate_offset = transition->offset;
+            size_t idx = zone->first + i - 1;
+            if (trans_utc[idx] <= now || trans_utc[idx] > now + 4 * INT64_C(86400)) continue;
+            candidate_offset = zone_offsets[trans_off[idx]];
         }
         for (int d = -1; d <= 4; ++d) {
             int64_t candidate = (day + d) * 86400 + hour * 3600 + minute * 60 - candidate_offset;

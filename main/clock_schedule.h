@@ -20,6 +20,9 @@ typedef struct {
 
 /** Initialize a non-NULL schedule before its first check. */
 void clock_schedule_init(clock_schedule_t *schedule);
+/** Return true when night quiet hours are enabled and active in primary local time. */
+bool clock_night_quiet_active(const clock_config_t *config, int64_t unix_seconds,
+                              bool time_valid);
 /** Check the current local minute once, without replaying missed minutes.
  * @param schedule Mutable scheduling state.
  * @param config Current validated settings.

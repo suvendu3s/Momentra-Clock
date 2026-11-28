@@ -53,7 +53,40 @@ for (const name of names) {
   zones.push({name, base, start, count: series.length});
 }
 const header = `/* Generated from IANA tzdb ${version}; run tools/generate-timezones.mjs. */\n`;
-const declarations = zones.map(z => `    {"${z.name}", ${z.base}, ${z.start}, ${z.count}},`).join('\n');
-const rules = transitions.map(([time, seconds]) => `    {${time}U, ${seconds}},`).join('\n');
-writeFileSync('main/clock_timezone_data.inc', `${header}static const timezone_entry_t zones[] = {\n${declarations}\n};\nstatic const timezone_transition_t transitions[] = {\n${rules}\n};\n`);
-console.log(`Generated ${zones.length} names and ${transitions.length} transitions from tzdb ${version}`);
+const offsetList = [];
+const offsetIndex = new Map();
+const addOffset = sec => {
+  let idx = offsetIndex.get(sec);
+  if (idx === undefined) {
+    idx = offsetList.length;
+    offsetList.push(sec);
+    offsetIndex.set(sec, idx);
+  }
+  return idx;
+};
+let nameBytes = [];
+const zoneEntries = zones.map(z => {
+  const off = nameBytes.length;
+  for (let i = 0; i < z.name.length; i++) nameBytes.push(z.name.charCodeAt(i));
+  nameBytes.push(0);
+  return {nameOff: off, first: z.start, count: z.count, initialIdx: addOffset(z.base)};
+});
+const transOffIdx = transitions.map(([, sec]) => addOffset(sec));
+if (offsetList.length > 256 || nameBytes.length > 65535 || transitions.length > 65535) {
+  throw Error('Packed tzdb index overflow');
+}
+const offDecl = `static const int32_t zone_offsets[] = {${offsetList.join(', ')}};\n`;
+const nameRows = [];
+for (let i = 0; i < nameBytes.length; i += 24) {
+  nameRows.push('    ' + nameBytes.slice(i, i + 24).join(','));
+}
+const nameDecl = `static const char zone_names[] = {\n${nameRows.join(',\n')}\n};\n`;
+const declarations = zoneEntries.map(z => `    {${z.nameOff}, ${z.first}, ${z.count}, ${z.initialIdx}},`).join('\n');
+const utcRules = transitions.map(([time]) => `    ${time}U,`).join('\n');
+const offIdxRows = [];
+for (let i = 0; i < transOffIdx.length; i += 24) {
+  offIdxRows.push('    ' + transOffIdx.slice(i, i + 24).join(','));
+}
+const transOffDecl = `static const uint8_t trans_off[] = {\n${offIdxRows.join(',\n')}\n};\n`;
+writeFileSync('main/clock_timezone_data.inc', `${header}${offDecl}${nameDecl}static const timezone_entry_t zones[] = {\n${declarations}\n};\nstatic const uint32_t trans_utc[] = {\n${utcRules}\n};\n${transOffDecl}`);
+console.log(`Generated ${zones.length} names, ${transitions.length} transitions, ${offsetList.length} offsets from tzdb ${version}`);
