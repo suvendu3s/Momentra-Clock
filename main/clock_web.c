@@ -708,7 +708,7 @@ esp_err_t clock_web_start(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.core_id = 0;
-    config.stack_size = 8192;
+    config.stack_size = 10240;
     config.max_uri_handlers = 18;
     config.uri_match_fn = httpd_uri_match_wildcard;
     httpd_handle_t server;

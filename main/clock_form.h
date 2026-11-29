@@ -6,12 +6,12 @@
 /** Decoded, NUL-terminated form field with fixed storage limits. */
 typedef struct {
     char name[32];
-    char value[128];
+    char value[96];
 } clock_form_field_t;
 
 /** Parsed form; count identifies the initialized entries. */
 typedef struct {
-    clock_form_field_t fields[16];
+    clock_form_field_t fields[24];
     size_t count;
 } clock_form_t;
 

@@ -290,6 +290,19 @@ int main(void)
     assert(clock_form_parse(&form, numeric, strlen(numeric)));
     assert(!clock_form_int(&form, "level", 0, 100, &number));
 
+    /* Regression: 20-field /api/settings payload must fit clock_form_t without truncation */
+    const char *full_settings =
+        "brightness=25&font=13&format_12h=1&timezone_primary=Asia%2FKolkata&"
+        "colon_blink=1&seconds_animation=4&digit_transition=1&display_mode=3&gif_scene=0&"
+        "hourly_enabled=1&hourly_pattern=3&magic_enabled=1&magic_pwm=0&"
+        "quiet_enabled=1&quiet_start_hour=22&quiet_end_hour=8&night_brightness=5&"
+        "alarm_volume=85&chime_volume=25&feedback_enabled=0";
+    assert(clock_form_parse(&form, full_settings, strlen(full_settings)));
+    assert(form.count == 20);
+    int parsed_mode = -1;
+    assert(clock_form_int(&form, "display_mode", 0, CLOCK_DISPLAY_MODE_COUNT - 1, &parsed_mode));
+    assert(parsed_mode == 3);
+
     const unsigned durations[] = {5, 10, 15, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300};
     for (unsigned i = 0; i < sizeof(durations) / sizeof(durations[0]); ++i) {
         config.alarms[0].duration_seconds = durations[i];
