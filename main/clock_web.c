@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "clock_alarm.h"
+#include "clock_anim.h"
 #include "clock_display.h"
 #include "clock_form.h"
 #include "clock_network.h"
@@ -143,6 +144,61 @@ static esp_err_t index_handler(httpd_req_t *req)
                            web_index_end - web_index_start);
 }
 
+/** Return the raw 64-byte live 32x16 P10 framebuffer and active brightness header. */
+static esp_err_t frame_handler(httpd_req_t *req)
+{
+    clock_frame_t frame;
+    unsigned brightness = 0;
+    clock_display_snapshot(&frame, &brightness);
+    char b_hdr[8];
+    snprintf(b_hdr, sizeof(b_hdr), "%u", brightness);
+    set_cors_headers(req);
+    httpd_resp_set_type(req, "application/octet-stream");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Access-Control-Expose-Headers", "X-Brightness");
+    httpd_resp_set_hdr(req, "X-Brightness", b_hdr);
+    return httpd_resp_send(req, (const char *)frame.rows, sizeof(frame.rows));
+}
+
+/** Save or clear a custom packed 32x16 1-bit GIF animation ([count, fps, frames...]). */
+static esp_err_t gif_handler(httpd_req_t *req)
+{
+    if (req->content_len == 0) {
+        clock_custom_gif_t empty = {0};
+        if (clock_store_set_gif(&empty) != ESP_OK) {
+            return json_error(req, "500 Internal Server Error", "could not clear gif");
+        }
+        return json_ok(req);
+    }
+    size_t max_bytes = 2U + (size_t)CLOCK_CUSTOM_GIF_MAX_FRAMES * sizeof(clock_frame_t);
+    if (req->content_len < 2U + sizeof(clock_frame_t) || req->content_len > max_bytes) {
+        return json_error(req, "400 Bad Request", "invalid gif payload size");
+    }
+    clock_custom_gif_t *gif = calloc(1, sizeof(clock_custom_gif_t));
+    if (!gif) return json_error(req, "500 Internal Server Error", "out of memory");
+    uint8_t *raw = (uint8_t *)gif;
+    size_t received = 0;
+    while (received < (size_t)req->content_len) {
+        int n = httpd_req_recv(req, (char *)raw + received, (size_t)req->content_len - received);
+        if (n <= 0) {
+            free(gif);
+            return json_error(req, "400 Bad Request", "incomplete gif upload");
+        }
+        received += (size_t)n;
+    }
+    size_t expected = 2U + (size_t)gif->count * sizeof(clock_frame_t);
+    if (gif->count == 0 || gif->count > CLOCK_CUSTOM_GIF_MAX_FRAMES ||
+        gif->fps < 1 || gif->fps > 25 || received != expected) {
+        free(gif);
+        return json_error(req, "400 Bad Request", "invalid gif header");
+    }
+    esp_err_t err = clock_store_set_gif(gif);
+    free(gif);
+    if (err != ESP_OK) return json_error(req, "500 Internal Server Error", "gif save failed");
+    clock_alarm_beep();
+    return json_ok(req);
+}
+
 /** Gather subsystem snapshots and return the uncached status JSON response. */
 static esp_err_t status_handler(httpd_req_t *req)
 {
@@ -193,16 +249,19 @@ static esp_err_t status_handler(httpd_req_t *req)
     status.ringing_mask = alarm.alarm_mask;
     status.magic_playing = alarm.magic_playing;
     status.magic_track = alarm.magic_playing ? alarm.magic_track : -1;
+    clock_custom_gif_t custom_gif;
+    clock_store_get_gif(&custom_gif);
     status.night_quiet_active = clock_night_quiet_active(&status.config, clock.unix_time, clock.valid);
+    status.custom_gif_frames = custom_gif.count;
     status.stopwatch_state = timers.stopwatch_state;
     status.stopwatch_ms = timers.stopwatch_us / 1000;
     status.reminder_state = timers.reminder_state;
     status.reminder_ms = (timers.reminder_us + 999) / 1000;
-    char *body = malloc(1800);
+    char *body = malloc(2048);
     if (!body) {
         return json_error(req, "500 Internal Server Error", "out of memory");
     }
-    if (!clock_status_json(&status, body, 1800)) {
+    if (!clock_status_json(&status, body, 2048)) {
         free(body);
         return json_error(req, "500 Internal Server Error", "status too large");
     }
@@ -224,6 +283,7 @@ static esp_err_t settings_handler(httpd_req_t *req)
     int magic_enabled = 0, magic_pwm = 0;
     int quiet_enabled = 0, quiet_start_hour = 0, quiet_end_hour = 0;
     int alarm_volume = 0, chime_volume = 0;
+    int night_brightness = 0, digit_transition = 0, display_mode = 0, gif_scene = 0;
     if (!read_form(req, &form)) return json_error(req, "400 Bad Request", "invalid settings");
     bool has_feedback = clock_form_value(&form, "feedback_enabled") != NULL;
     bool has_blink = clock_form_value(&form, "colon_blink") != NULL;
@@ -235,11 +295,16 @@ static esp_err_t settings_handler(httpd_req_t *req)
     bool has_quiet_end = clock_form_value(&form, "quiet_end_hour") != NULL;
     bool has_alarm_vol = clock_form_value(&form, "alarm_volume") != NULL;
     bool has_chime_vol = clock_form_value(&form, "chime_volume") != NULL;
+    bool has_night_bright = clock_form_value(&form, "night_brightness") != NULL;
+    bool has_digit_trans = clock_form_value(&form, "digit_transition") != NULL;
+    bool has_disp_mode = clock_form_value(&form, "display_mode") != NULL;
+    bool has_gif_scene = clock_form_value(&form, "gif_scene") != NULL;
     const char *timezone = clock_form_value(&form, "timezone_primary");
     if (form.count != 5U + has_feedback + has_blink + has_animation + (timezone != NULL) +
                       has_magic_enabled + has_magic_pwm +
                       has_quiet_enabled + has_quiet_start + has_quiet_end +
-                      has_alarm_vol + has_chime_vol ||
+                      has_alarm_vol + has_chime_vol +
+                      has_night_bright + has_digit_trans + has_disp_mode + has_gif_scene ||
         !clock_form_int(&form, "brightness", 0, 100, &brightness) ||
         !clock_form_int(&form, "font", 0, CLOCK_FONT_COUNT - 1, &font) ||
         !clock_form_int(&form, "format_12h", 0, 1, &format) ||
@@ -256,7 +321,11 @@ static esp_err_t settings_handler(httpd_req_t *req)
         (has_quiet_start && !clock_form_int(&form, "quiet_start_hour", 0, 23, &quiet_start_hour)) ||
         (has_quiet_end && !clock_form_int(&form, "quiet_end_hour", 0, 23, &quiet_end_hour)) ||
         (has_alarm_vol && !clock_form_int(&form, "alarm_volume", 0, 100, &alarm_volume)) ||
-        (has_chime_vol && !clock_form_int(&form, "chime_volume", 0, 100, &chime_volume))) {
+        (has_chime_vol && !clock_form_int(&form, "chime_volume", 0, 100, &chime_volume)) ||
+        (has_night_bright && !clock_form_int(&form, "night_brightness", 0, 100, &night_brightness)) ||
+        (has_digit_trans && !clock_form_int(&form, "digit_transition", 0, 1, &digit_transition)) ||
+        (has_disp_mode && !clock_form_int(&form, "display_mode", 0, CLOCK_DISPLAY_MODE_COUNT - 1, &display_mode)) ||
+        (has_gif_scene && !clock_form_int(&form, "gif_scene", 0, CLOCK_ANIM_SCENE_COUNT - 1, &gif_scene))) {
         return json_error(req, "400 Bad Request", "invalid settings");
     }
     clock_config_t old;
@@ -277,6 +346,10 @@ static esp_err_t settings_handler(httpd_req_t *req)
     if (has_quiet_end) updated.quiet_end_hour = quiet_end_hour;
     if (has_alarm_vol) updated.alarm_volume = alarm_volume;
     if (has_chime_vol) updated.chime_volume = chime_volume;
+    if (has_night_bright) updated.night_brightness = night_brightness;
+    if (has_digit_trans) updated.digit_transition = digit_transition;
+    if (has_disp_mode) updated.display_mode = display_mode;
+    if (has_gif_scene) updated.gif_scene = gif_scene;
     if (timezone) {
         memset(updated.timezone_primary, 0, sizeof(updated.timezone_primary));
         strcpy(updated.timezone_primary, timezone);
@@ -644,6 +717,8 @@ esp_err_t clock_web_start(void)
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = index_handler},
         {.uri = "/api/status", .method = HTTP_GET, .handler = status_handler},
+        {.uri = "/api/frame", .method = HTTP_GET, .handler = frame_handler},
+        {.uri = "/api/gif", .method = HTTP_POST, .handler = gif_handler},
         {.uri = "/api/settings", .method = HTTP_POST, .handler = settings_handler},
         {.uri = "/api/timezones", .method = HTTP_GET, .handler = timezones_handler},
         {.uri = "/api/timezones", .method = HTTP_POST, .handler = secondary_timezone_handler},

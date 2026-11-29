@@ -27,7 +27,7 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -I main \
             main/clock_config.c main/clock_timezone.c main/clock_schedule.c main/clock_freshness.c \
-            main/clock_magic_time.c main/clock_render.c main/clock_scan.c main/clock_form.c main/clock_sound.c \
+            main/clock_magic_time.c main/clock_render.c main/clock_anim.c main/clock_scan.c main/clock_form.c main/clock_sound.c \
             tests/test_clock_logic.c -o /tmp/clock-logic-test
           /tmp/clock-logic-test
           cc -std=c11 -Wall -Wextra -Werror -pthread -I tests/stubs -I main \

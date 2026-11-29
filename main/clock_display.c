@@ -3,10 +3,13 @@
 #include <string.h>
 #include <time.h>
 
+#include "clock_alarm.h"
+#include "clock_anim.h"
 #include "clock_render.h"
 #include "clock_network.h"
 #include "clock_pins.h"
 #include "clock_scan.h"
+#include "clock_schedule.h"
 #include "clock_store.h"
 #include "clock_time.h"
 #include "clock_timers.h"
@@ -130,19 +133,34 @@ static esp_err_t refresh_row(const clock_frame_t *frame, unsigned row, unsigned 
 static void render_task(void *arg)
 {
     (void)arg;
+    clock_frame_t prev_base = {0};
+    clock_frame_t trans_from = {0};
+    bool prev_valid = false;
+    int64_t trans_start_us = 0;
+
     while (clock_display_is_ready()) {
         clock_frame_t frame;
         clock_config_t config;
         clock_store_get(&config);
         clock_timers_snapshot_t timers = clock_timers_snapshot();
+        clock_alarm_status_t alarm = clock_alarm_status();
+        clock_time_snapshot_t time_state = clock_time_snapshot();
+        int64_t now_us = esp_timer_get_time();
+        uint64_t now_ms = now_us > 0 ? (uint64_t)(now_us / 1000) : 0;
+        bool night_quiet = clock_night_quiet_active(&config, time_state.unix_time, time_state.valid);
+        unsigned eff_brightness = night_quiet ? config.night_brightness : config.brightness;
         bool stopwatch = timers.stopwatch_state == TIMER_RUNNING;
         bool reminder = timers.reminder_state == TIMER_RUNNING || timers.reminder_state == TIMER_RINGING;
-        /* Running timers take priority over connection screens and clock time. */
+        bool fast_tick = stopwatch;
+
+        /* Running timers take priority over connection screens, GIF scenes, and clock time. */
         if (stopwatch) {
+            prev_valid = false;
             uint64_t centis = timers.stopwatch_us / 10000;
             clock_render_timer(&frame, false, centis / 6000, centis / 100 % 60,
                                centis % 100, config.font);
         } else if (reminder) {
+            prev_valid = false;
             uint64_t seconds = (timers.reminder_us + 999999) / 1000000;
             clock_render_timer(&frame, true, seconds / 3600, seconds / 60 % 60,
                                seconds % 60, config.font);
@@ -150,16 +168,25 @@ static void render_task(void *arg)
             clock_network_display_t network = clock_network_display_status();
             clock_connection_phase_t phase = clock_connection_phase(network.connected,
                                                                      network.connected_at_us,
-                                                                     esp_timer_get_time());
+                                                                     now_us);
             if (phase != CLOCK_CONNECTION_DONE) {
+                prev_valid = false;
                 clock_render_connection(&frame, phase, network.rssi_valid, network.rssi,
                                         network.ip_last_octet);
+            } else if (config.display_mode == CLOCK_DISPLAY_GIF_ONLY ||
+                       (config.display_mode == CLOCK_DISPLAY_GIF_CYCLE &&
+                        !alarm.magic_playing && ((now_ms / 5000U) % 3U == 2U))) {
+                prev_valid = false;
+                clock_custom_gif_t custom_gif;
+                clock_store_get_gif(&custom_gif);
+                clock_anim_render_scene(&frame, config.gif_scene, now_ms, &custom_gif);
+                fast_tick = true;
             } else {
-                clock_time_snapshot_t time_state = clock_time_snapshot();
                 struct tm local = {0};
                 bool local_valid = time_state.valid &&
                     clock_timezone_local(config.timezone_primary, time_state.unix_time, &local);
                 if (config.timezone_secondary_enabled) {
+                    prev_valid = false;
                     struct tm secondary = {0};
                     bool both_valid = local_valid &&
                         clock_timezone_local(config.timezone_secondary, time_state.unix_time, &secondary);
@@ -167,21 +194,48 @@ static void render_task(void *arg)
                                       secondary.tm_hour, secondary.tm_min,
                                       config.colon_blink, local.tm_sec);
                 } else {
-                    int separator_x = clock_render(&frame, local_valid, local.tm_hour, local.tm_min,
+                    clock_frame_t base_frame;
+                    int separator_x = clock_render(&base_frame, local_valid, local.tm_hour, local.tm_min,
                                                    config.format_12h, config.font);
+                    if (local_valid && config.digit_transition) {
+                        if (prev_valid && memcmp(&base_frame, &prev_base, sizeof(base_frame)) != 0) {
+                            trans_from = prev_base;
+                            trans_start_us = now_us;
+                        }
+                        prev_base = base_frame;
+                        prev_valid = true;
+                        int64_t elapsed = now_us - trans_start_us;
+                        if (trans_start_us > 0 && elapsed >= 0 && elapsed < 240000) {
+                            clock_render_transition(&frame, &trans_from, &base_frame,
+                                                    (unsigned)(elapsed * 100 / 240000));
+                            fast_tick = true;
+                        } else {
+                            frame = base_frame;
+                        }
+                    } else {
+                        prev_valid = false;
+                        frame = base_frame;
+                    }
                     if (local_valid) {
                         clock_render_seconds(&frame, local.tm_sec, time_state.unix_time_ms % 1000,
                                              config.colon_blink, config.seconds_animation,
                                              config.font, separator_x);
+                        if (config.seconds_animation >= CLOCK_SECONDS_BOUNCE) fast_tick = true;
+                        if (alarm.magic_playing && config.display_mode != CLOCK_DISPLAY_NORMAL) {
+                            bool tall = (config.font == 5 || config.font == 6 ||
+                                         config.font == 8 || config.font == 11 || config.font == 13);
+                            clock_anim_render_magic_overlay(&frame, now_ms, tall);
+                            fast_tick = true;
+                        }
                     }
                 }
             }
         }
         portENTER_CRITICAL(&frame_lock);
         rendered_frame = frame;
-        rendered_brightness = config.brightness;
+        rendered_brightness = eff_brightness;
         portEXIT_CRITICAL(&frame_lock);
-        vTaskDelay(pdMS_TO_TICKS(stopwatch ? 10 : 100));
+        vTaskDelay(pdMS_TO_TICKS(stopwatch ? 10 : fast_tick ? 40 : 100));
     }
     vTaskDelete(NULL);
 }
@@ -361,6 +415,15 @@ esp_err_t clock_display_start(void)
     }
     return ESP_OK;
 }
+
+void clock_display_snapshot(clock_frame_t *frame, unsigned *brightness)
+{
+    if (!frame && !brightness) return;
+    portENTER_CRITICAL(&frame_lock);
+    if (frame) *frame = rendered_frame;
+    if (brightness) *brightness = rendered_brightness;
+    portEXIT_CRITICAL(&frame_lock);
+}
 #else
 esp_err_t clock_display_start(void)
 {
@@ -377,5 +440,11 @@ esp_err_t clock_display_pause(bool pause)
 bool clock_display_is_ready(void)
 {
     return false;
+}
+
+void clock_display_snapshot(clock_frame_t *frame, unsigned *brightness)
+{
+    if (frame) memset(frame, 0, sizeof(*frame));
+    if (brightness) *brightness = 0;
 }
 #endif

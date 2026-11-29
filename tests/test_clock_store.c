@@ -8,6 +8,8 @@
 
 static clock_config_t saved;
 static bool exists;
+static clock_custom_gif_t saved_gif;
+static bool gif_exists;
 static bool fail_commit;
 static unsigned writes;
 static struct {
@@ -26,6 +28,10 @@ static struct {
     {"quiet_end", false, 0},
     {"alarm_vol", false, 0},
     {"chime_vol", false, 0},
+    {"night_bright", false, 0},
+    {"digit_trans", false, 0},
+    {"disp_mode", false, 0},
+    {"gif_scene", false, 0},
 };
 static struct {
     const char *key;
@@ -47,7 +53,13 @@ esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *handle)
 esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *value, size_t *size)
 {
     (void)handle;
-    (void)key;
+    if (strcmp(key, "custom_gif") == 0) {
+        if (!gif_exists) return ESP_ERR_NVS_NOT_FOUND;
+        size_t gif_len = 2U + (size_t)saved_gif.count * sizeof(clock_frame_t);
+        if (*size > gif_len) *size = gif_len;
+        memcpy(value, &saved_gif, *size);
+        return ESP_OK;
+    }
     if (!exists) return ESP_ERR_NVS_NOT_FOUND;
     size_t legacy_size = offsetof(clock_config_t, feedback_enabled);
     assert(*size >= legacy_size);
@@ -59,7 +71,12 @@ esp_err_t nvs_get_blob(nvs_handle_t handle, const char *key, void *value, size_t
 esp_err_t nvs_set_blob(nvs_handle_t handle, const char *key, const void *value, size_t size)
 {
     (void)handle;
-    (void)key;
+    if (strcmp(key, "custom_gif") == 0) {
+        assert(size >= 2 && size <= sizeof(clock_custom_gif_t));
+        memcpy(&saved_gif, value, size);
+        gif_exists = true;
+        return ESP_OK;
+    }
     assert(size == offsetof(clock_config_t, feedback_enabled));
     memcpy(&saved, value, size);
     exists = true;
@@ -245,6 +262,30 @@ int main(void)
     config.quiet_start_hour = 24;
     assert(clock_store_set(&config) == ESP_ERR_INVALID_ARG);
     config.quiet_start_hour = 22;
+    config.night_brightness = 9;
+    config.digit_transition = 0;
+    config.display_mode = CLOCK_DISPLAY_GIF_CYCLE;
+    config.gif_scene = CLOCK_ANIM_PACMAN;
+    assert(clock_store_set(&config) == ESP_OK);
+    assert(clock_store_init() == ESP_OK);
+    clock_store_get(&config);
+    assert(config.night_brightness == 9 && config.digit_transition == 0 &&
+           config.display_mode == CLOCK_DISPLAY_GIF_CYCLE && config.gif_scene == CLOCK_ANIM_PACMAN);
+
+    clock_custom_gif_t gif = {.count = 2, .fps = 12}, out_gif = {0};
+    gif.frames[0].rows[3][1] = 0x7E;
+    gif.frames[1].rows[4][2] = 0x3C;
+    assert(clock_store_set_gif(&gif) == ESP_OK);
+    assert(clock_store_init() == ESP_OK);
+    clock_store_get_gif(&out_gif);
+    assert(out_gif.count == 2 && out_gif.fps == 12 && out_gif.frames[1].rows[4][2] == 0x3C);
+    gif.count = CLOCK_CUSTOM_GIF_MAX_FRAMES + 1;
+    assert(clock_store_set_gif(&gif) == ESP_ERR_INVALID_ARG);
+    gif.count = 0;
+    assert(clock_store_set_gif(&gif) == ESP_OK);
+    clock_store_get_gif(&out_gif);
+    assert(out_gif.count == 0);
+
     config.magic_enabled = 2;
     assert(clock_store_set(&config) == ESP_ERR_INVALID_ARG);
     config.magic_enabled = 1;

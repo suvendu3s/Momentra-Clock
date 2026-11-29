@@ -241,6 +241,29 @@ void clock_render_seconds(clock_frame_t *frame, unsigned second, unsigned millis
         }
     }
     if (tall_font(font)) return;
+    if (animation == CLOCK_SECONDS_BORDER) {
+        /* 92-pixel perimeter: top 0..31, right 1..15, bottom 30..0, left 14..1. */
+        unsigned total_ms = second * 1000U + millisecond;
+        unsigned pos = (total_ms * 92U / 60000U) % 92U;
+        for (unsigned k = 0; k < 2U; ++k) {
+            unsigned p = (pos + 92U - k) % 92U;
+            unsigned px = 0, py = 0;
+            if (p < 32U) { px = p; py = 0; }
+            else if (p < 47U) { px = 31; py = p - 31U; }
+            else if (p < 78U) { px = 31U - (p - 47U); py = 15; }
+            else { px = 0; py = 15U - (p - 77U); }
+            pixel(frame, px, py);
+        }
+        return;
+    }
+    if (animation == CLOCK_SECONDS_TWINKLE) {
+        static const uint8_t pts[6][2] = {{0, 0}, {31, 0}, {0, 15}, {31, 15}, {15, 0}, {16, 15}};
+        unsigned phase = second * 4U + millisecond / 250U;
+        for (unsigned i = 0; i < 6U; ++i) {
+            if (((phase + i * 3U) % 7U) < 2U) pixel(frame, pts[i][0], pts[i][1]);
+        }
+        return;
+    }
     if (animation == CLOCK_SECONDS_DOT) {
         pixel(frame, second * 31 / 59, 15);
     } else if (animation == CLOCK_SECONDS_PROGRESS) {
@@ -256,6 +279,55 @@ void clock_render_seconds(clock_frame_t *frame, unsigned second, unsigned millis
         unsigned y = arc[animation == CLOCK_SECONDS_BOUNCE ? step % 5 : millisecond / 200];
         for (unsigned dy = 0; dy < 2; ++dy) {
             for (unsigned dx = 0; dx < 2; ++dx) pixel(frame, x + dx, y + dy);
+        }
+    } else if (animation == CLOCK_SECONDS_WAVE) {
+        static const uint8_t wave[8] = {2, 1, 0, 1, 2, 2, 1, 0};
+        unsigned shift = second * 4U + millisecond / 250U;
+        for (unsigned x = 0; x < 32U; ++x) {
+            unsigned y = 13U + wave[(x + shift) & 7U];
+            pixel(frame, x, y);
+        }
+    } else if (animation == CLOCK_SECONDS_SANDGLASS) {
+        unsigned left = (second * 31U) / 59U;
+        for (unsigned x = left; x < 32U; ++x) pixel(frame, x, 15);
+        if ((millisecond / 250U) & 1U) pixel(frame, left, 14);
+    }
+}
+
+void clock_render_transition(clock_frame_t *out, const clock_frame_t *prev,
+                             const clock_frame_t *next, unsigned progress_pct)
+{
+    if (!out || !prev || !next) return;
+    if (progress_pct == 0) {
+        *out = *prev;
+        return;
+    }
+    if (progress_pct >= 100) {
+        *out = *next;
+        return;
+    }
+    unsigned shift = (progress_pct * 16U) / 100U;
+    memset(out, 0, sizeof(*out));
+    for (unsigned x = 0; x < 32U; ++x) {
+        uint8_t byte_idx = (uint8_t)(x / 8U);
+        uint8_t mask = (uint8_t)(0x80U >> (x % 8U));
+        bool same = true;
+        for (unsigned y = 0; y < 16U; ++y) {
+            if ((prev->rows[y][byte_idx] & mask) != (next->rows[y][byte_idx] & mask)) {
+                same = false;
+                break;
+            }
+        }
+        for (unsigned y = 0; y < 16U; ++y) {
+            bool on;
+            if (same) {
+                on = (next->rows[y][byte_idx] & mask) != 0;
+            } else if (y + shift < 16U) {
+                on = (prev->rows[y + shift][byte_idx] & mask) != 0;
+            } else {
+                on = (next->rows[y + shift - 16U][byte_idx] & mask) != 0;
+            }
+            if (on) pixel(out, x, y);
         }
     }
 }

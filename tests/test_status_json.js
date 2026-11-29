@@ -18,6 +18,7 @@ process.stdin.on('end', () => {
     'magic_enabled', 'magic_pwm', 'magic_playing', 'magic_track',
     'quiet_enabled', 'quiet_start_hour', 'quiet_end_hour', 'night_quiet_active',
     'alarm_volume', 'chime_volume',
+    'night_brightness', 'digit_transition', 'display_mode', 'gif_scene', 'custom_gif_frames',
     'min_free_heap_bytes', 'ringing', 'ringing_mask', 'setup_ap',
     'stopwatch_state', 'stopwatch_ms', 'reminder_state', 'reminder_ms',
     'sync_age_seconds', 'time_valid', 'unix_time', 'unix_time_ms', 'uptime_seconds',
@@ -45,6 +46,11 @@ process.stdin.on('end', () => {
   assert.equal(disconnected.night_quiet_active, false);
   assert.equal(disconnected.alarm_volume, 85);
   assert.equal(disconnected.chime_volume, 25);
+  assert.equal(disconnected.night_brightness, 5);
+  assert.equal(disconnected.digit_transition, 1);
+  assert.equal(disconnected.display_mode, 1);
+  assert.equal(disconnected.gif_scene, 0);
+  assert.equal(disconnected.custom_gif_frames, 0);
   assert.equal(connected.wifi_rssi, -67);
   assert.equal(connected.local_ip, '192.168.1.23');
   assert.equal(connected.chip_id, '1200000000AB');

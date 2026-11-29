@@ -65,24 +65,30 @@ async function verifyDashboard(label, html) {
   assert.equal(requests[0].options.body.get('timezone_secondary_enabled'), '1');
 
   const status = {
-    firmware_version: '1.5.0', timezone_primary: 'Asia/Kolkata', timezone_secondary_enabled: 1,
+    firmware_version: '1.6.0', timezone_primary: 'Asia/Kolkata', timezone_secondary_enabled: 1,
     format_12h: 1, quiet_enabled: 1, quiet_start_hour: 22, quiet_end_hour: 8, night_quiet_active: true,
-    alarm_volume: 85, chime_volume: 25,
+    alarm_volume: 85, chime_volume: 25, night_brightness: 5, digit_transition: 1,
+    display_mode: 1, gif_scene: 0, custom_gif_frames: 6,
     alarms: [], alarm_next_seconds: [], free_heap_bytes: 0, min_free_heap_bytes: 0,
     stopwatch_state: 0, stopwatch_ms: 0, reminder_state: 0, reminder_ms: 0,
   };
   context.setStatusForTest(status);
   const settings = element('settings');
-  assert.equal(element('firmware-version').textContent, '1.5.0');
+  assert.equal(element('firmware-version').textContent, '1.6.0');
   assert.equal(settings.elements.format_12h.value, '0');
   assert.equal(settings.elements.format_12h.disabled, true);
   assert.equal(element('night-quiet-pill').textContent, 'Night Quiet: 10 PM–8 AM (Muted)');
   assert.equal(element('volume-pill').textContent, 'Vol: 25% · Alarm 85%');
+  assert.match(element('gif-status').textContent, /6 custom GIF/);
   settings.elements.quiet_enabled.value = '1';
   settings.elements.quiet_start_hour.value = '22';
   settings.elements.quiet_end_hour.value = '8';
   settings.elements.chime_volume.value = '15';
   settings.elements.alarm_volume.value = '90';
+  settings.elements.night_brightness.value = '4';
+  settings.elements.digit_transition.value = '1';
+  settings.elements.display_mode.value = '2';
+  settings.elements.gif_scene.value = '3';
   settings.onsubmit({currentTarget: settings, preventDefault() {}});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests[1].options.body.get('format_12h'), '1');
@@ -91,6 +97,14 @@ async function verifyDashboard(label, html) {
   assert.equal(requests[1].options.body.get('quiet_end_hour'), '8');
   assert.equal(requests[1].options.body.get('chime_volume'), '15');
   assert.equal(requests[1].options.body.get('alarm_volume'), '90');
+  assert.equal(requests[1].options.body.get('night_brightness'), '4');
+  assert.equal(requests[1].options.body.get('display_mode'), '2');
+  assert.equal(requests[1].options.body.get('gif_scene'), '3');
+
+  element('gif-clear').onclick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[2].path, '/api/gif');
+  assert.equal(requests[2].options.body.length, 0);
 
   status.timezone_secondary_enabled = 0;
   status.quiet_enabled = 0;
@@ -110,14 +124,14 @@ async function verifyDashboard(label, html) {
   settings.elements.magic_pwm.value = '1';
   element('magic-random').onclick();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(requests[2].path, '/api/sound/test');
-  assert.equal(requests[2].options.body.get('track'), '-1');
-  assert.equal(requests[2].options.body.get('pwm'), '1');
+  assert.equal(requests[3].path, '/api/sound/test');
+  assert.equal(requests[3].options.body.get('track'), '-1');
+  assert.equal(requests[3].options.body.get('pwm'), '1');
 
   element('magic-stop').onclick();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(requests[3].path, '/api/sound/test');
-  assert.equal(requests[3].options.body.get('stop'), '1');
+  assert.equal(requests[4].path, '/api/sound/test');
+  assert.equal(requests[4].options.body.get('stop'), '1');
 }
 
 await verifyDashboard('raw index.html', rawHtml);

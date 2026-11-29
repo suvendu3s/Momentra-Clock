@@ -17,8 +17,20 @@ typedef enum {
     CLOCK_SECONDS_PROGRESS,
     CLOCK_SECONDS_BOUNCE,
     CLOCK_SECONDS_JUMP,
+    CLOCK_SECONDS_WAVE,
+    CLOCK_SECONDS_SANDGLASS,
+    CLOCK_SECONDS_BORDER,
+    CLOCK_SECONDS_TWINKLE,
     CLOCK_SECONDS_ANIMATION_COUNT,
 } clock_seconds_animation_t;
+
+typedef enum {
+    CLOCK_DISPLAY_NORMAL = 0,
+    CLOCK_DISPLAY_VISUALIZER,
+    CLOCK_DISPLAY_GIF_CYCLE,
+    CLOCK_DISPLAY_GIF_ONLY,
+    CLOCK_DISPLAY_MODE_COUNT,
+} clock_display_mode_t;
 
 /** Persisted alarm recurrence IDs. */
 typedef enum {
@@ -56,6 +68,10 @@ typedef struct {
     uint8_t quiet_end_hour;    /**< Night quiet end hour, 0-23 (default 8 = 8 AM). */
     uint8_t alarm_volume;      /**< Alarm buzzer volume percentage, 0-100 (default 85). */
     uint8_t chime_volume;      /**< Subtle volume for magic music, chimes, reminders, beeps, 0-100 (default 25). */
+    uint8_t night_brightness;  /**< Panel brightness during night quiet hours, 0-100 (default 5). */
+    uint8_t digit_transition;  /**< Smooth vertical morph animation on digit change (0/1). */
+    uint8_t display_mode;      /**< A value from clock_display_mode_t. */
+    uint8_t gif_scene;         /**< Active built-in or custom GIF scene 0..4. */
 } clock_config_t;
 
 /** Initialize *config with safe defaults, including disabled alarms.

@@ -141,13 +141,17 @@ bool clock_status_json(const clock_status_t *status, char *buffer, size_t capaci
         "\"magic_enabled\":%u,\"magic_pwm\":%u,"
         "\"magic_playing\":%s,\"magic_track\":%d,"
         "\"quiet_enabled\":%u,\"quiet_start_hour\":%u,\"quiet_end_hour\":%u,"
-        "\"night_quiet_active\":%s,\"alarm_volume\":%u,\"chime_volume\":%u,\"alarms\":[",
+        "\"night_quiet_active\":%s,\"alarm_volume\":%u,\"chime_volume\":%u,"
+        "\"night_brightness\":%u,\"digit_transition\":%u,\"display_mode\":%u,"
+        "\"gif_scene\":%u,\"custom_gif_frames\":%u,\"alarms\":[",
         config->timezone_secondary_enabled, offset1, offset2,
         config->magic_enabled, config->magic_pwm,
         status->magic_playing ? "true" : "false", magic_track,
         config->quiet_enabled, config->quiet_start_hour, config->quiet_end_hour,
         status->night_quiet_active ? "true" : "false",
-        config->alarm_volume, config->chime_volume);
+        config->alarm_volume, config->chime_volume,
+        config->night_brightness, config->digit_transition, config->display_mode,
+        config->gif_scene, (unsigned)status->custom_gif_frames);
     if (length < 0 || (size_t)length >= capacity - used) return false;
     /* snprintf reports the required size even on truncation. Check every
      * append before advancing the cursor, including space for the final NUL. */

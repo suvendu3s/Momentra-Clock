@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 
+#include "clock_render.h"
 #include "esp_err.h"
 
 /** Initialize panel hardware and start the renderer and scanner tasks.
@@ -15,3 +16,5 @@ esp_err_t clock_display_start(void);
 esp_err_t clock_display_pause(bool pause);
 /** @return Whether the panel tasks were started and the scanner has not failed. */
 bool clock_display_is_ready(void);
+/** Copy the latest rendered 32x16 P10 frame and active brightness under frame_lock. */
+void clock_display_snapshot(clock_frame_t *frame, unsigned *brightness);

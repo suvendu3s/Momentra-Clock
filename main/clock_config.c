@@ -15,6 +15,10 @@ void clock_config_defaults(clock_config_t *config)
     config->quiet_end_hour = 8;
     config->alarm_volume = 85;
     config->chime_volume = 25;
+    config->night_brightness = 5;
+    config->digit_transition = 1;
+    config->display_mode = CLOCK_DISPLAY_VISUALIZER;
+    config->gif_scene = 0;
     strcpy(config->timezone_primary, CLOCK_TIMEZONE_DEFAULT);
     strcpy(config->timezone_secondary, CLOCK_TIMEZONE_SECONDARY_DEFAULT);
     for (unsigned i = 0; i < CLOCK_ALARM_COUNT; ++i) {
@@ -39,6 +43,8 @@ bool clock_config_valid(const clock_config_t *config)
         config->magic_enabled > 1 || config->magic_pwm > 1 ||
         config->quiet_enabled > 1 || config->quiet_start_hour > 23 || config->quiet_end_hour > 23 ||
         config->alarm_volume > 100 || config->chime_volume > 100 ||
+        config->night_brightness > 100 || config->digit_transition > 1 ||
+        config->display_mode >= CLOCK_DISPLAY_MODE_COUNT || config->gif_scene >= 5 ||
         !memchr(config->timezone_primary, '\0', sizeof(config->timezone_primary)) ||
         !memchr(config->timezone_secondary, '\0', sizeof(config->timezone_secondary)) ||
         !clock_timezone_valid(config->timezone_primary) ||

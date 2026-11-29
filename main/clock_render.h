@@ -51,6 +51,9 @@ void clock_render_dual(clock_frame_t *frame, bool valid, unsigned first_hour,
  */
 void clock_render_seconds(clock_frame_t *frame, unsigned second, unsigned millisecond,
                           bool blink, unsigned animation, unsigned font, int separator_x);
+/** Blend changed columns vertically between prev and next clock frames (progress 0..100). */
+void clock_render_transition(clock_frame_t *out, const clock_frame_t *prev,
+                             const clock_frame_t *next, unsigned progress_pct);
 /** Choose the connection screen using monotonic microseconds.
  * @param connected Current station connection state.
  * @param connected_at_us Monotonic timestamp at connection.

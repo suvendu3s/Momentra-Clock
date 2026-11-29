@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "clock_anim.h"
 #include "clock_config.h"
 #include "clock_freshness.h"
 #include "clock_form.h"
@@ -383,6 +384,56 @@ int main(void)
     config.chime_volume = 25;
     config.alarm_volume = 101;
     assert(!clock_config_valid(&config));
+    config.alarm_volume = 85;
+
+    /* Display mode, night_brightness, digit_transition, gif_scene, transitions, & GIF anims */
+    assert(config.night_brightness == 5 && config.digit_transition == 1 &&
+           config.display_mode == CLOCK_DISPLAY_VISUALIZER && config.gif_scene == 0);
+    config.night_brightness = 101;
+    assert(!clock_config_valid(&config));
+    config.night_brightness = 5;
+    config.display_mode = CLOCK_DISPLAY_MODE_COUNT;
+    assert(!clock_config_valid(&config));
+    config.display_mode = CLOCK_DISPLAY_VISUALIZER;
+    config.gif_scene = CLOCK_ANIM_SCENE_COUNT;
+    assert(!clock_config_valid(&config));
+
+    clock_frame_t base7, fx_a, fx_b;
+    int sep7 = clock_render(&base7, true, 12, 34, false, 7);
+    for (unsigned eff = CLOCK_SECONDS_WAVE; eff < CLOCK_SECONDS_ANIMATION_COUNT; ++eff) {
+        fx_a = base7;
+        fx_b = base7;
+        clock_render_seconds(&fx_a, 10, 0, false, eff, 7, sep7);
+        clock_render_seconds(&fx_b, 27, 500, false, eff, 7, sep7);
+        assert(memcmp(&fx_a, &base7, sizeof(base7)) != 0);
+        assert(memcmp(&fx_a, &fx_b, sizeof(fx_a)) != 0);
+    }
+
+    clock_frame_t f_prev, f_next, f_mid;
+    clock_render(&f_prev, true, 12, 34, false, 7);
+    clock_render(&f_next, true, 12, 35, false, 7);
+    clock_render_transition(&f_mid, &f_prev, &f_next, 0);
+    assert(memcmp(&f_mid, &f_prev, sizeof(f_prev)) == 0);
+    clock_render_transition(&f_mid, &f_prev, &f_next, 100);
+    assert(memcmp(&f_mid, &f_next, sizeof(f_next)) == 0);
+    clock_render_transition(&f_mid, &f_prev, &f_next, 50);
+    assert(memcmp(&f_mid, &f_prev, sizeof(f_prev)) != 0 &&
+           memcmp(&f_mid, &f_next, sizeof(f_next)) != 0);
+
+    clock_frame_t scene_a, scene_b, empty_frame = {0};
+    for (unsigned sc = 0; sc < CLOCK_ANIM_CUSTOM; ++sc) {
+        clock_anim_render_scene(&scene_a, sc, 0, NULL);
+        clock_anim_render_scene(&scene_b, sc, 350, NULL);
+        assert(memcmp(&scene_a, &empty_frame, sizeof(empty_frame)) != 0);
+        assert(memcmp(&scene_a, &scene_b, sizeof(scene_a)) != 0);
+    }
+    clock_custom_gif_t custom = {.count = 2, .fps = 10};
+    custom.frames[0].rows[0][0] = 0xAA;
+    custom.frames[1].rows[1][1] = 0x55;
+    clock_anim_render_scene(&scene_a, CLOCK_ANIM_CUSTOM, 0, &custom);
+    assert(scene_a.rows[0][0] == 0xAA && scene_a.rows[1][1] == 0);
+    clock_anim_render_scene(&scene_b, CLOCK_ANIM_CUSTOM, 150, &custom);
+    assert(scene_b.rows[1][1] == 0x55 && scene_b.rows[0][0] == 0);
 
     puts("clock logic tests passed");
     return 0;

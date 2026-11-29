@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clock_anim.h"
 #include "clock_config.h"
 #include "esp_err.h"
 
@@ -27,3 +28,7 @@ esp_err_t clock_store_set_if_unchanged(const clock_config_t *expected,
  */
 esp_err_t clock_store_claim_alarms(const clock_config_t *expected, uint8_t candidates,
                                    uint8_t *claimed, unsigned *duration_seconds);
+/** Copy cached custom 32x16 GIF frames to non-NULL out under state_lock. */
+void clock_store_get_gif(clock_custom_gif_t *out);
+/** Validate, persist to NVS ("custom_gif"), and publish custom GIF animation. */
+esp_err_t clock_store_set_gif(const clock_custom_gif_t *gif);

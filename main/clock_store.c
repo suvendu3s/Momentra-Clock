@@ -13,6 +13,7 @@
 static SemaphoreHandle_t state_lock;
 static SemaphoreHandle_t write_lock;
 static clock_config_t current;
+static clock_custom_gif_t current_gif;
 
 /** Read an optional byte, retaining the caller's default if the key is absent.
  * @return ESP_OK for a value or missing key; otherwise the NVS error.
@@ -95,6 +96,21 @@ esp_err_t clock_store_init(void)
     if (err == ESP_OK) err = read_optional_u8(handle, "quiet_end", &current.quiet_end_hour);
     if (err == ESP_OK) err = read_optional_u8(handle, "alarm_vol", &current.alarm_volume);
     if (err == ESP_OK) err = read_optional_u8(handle, "chime_vol", &current.chime_volume);
+    if (err == ESP_OK) err = read_optional_u8(handle, "night_bright", &current.night_brightness);
+    if (err == ESP_OK) err = read_optional_u8(handle, "digit_trans", &current.digit_transition);
+    if (err == ESP_OK) err = read_optional_u8(handle, "disp_mode", &current.display_mode);
+    if (err == ESP_OK) err = read_optional_u8(handle, "gif_scene", &current.gif_scene);
+    memset(&current_gif, 0, sizeof(current_gif));
+    if (err == ESP_OK) {
+        size_t gif_size = sizeof(current_gif);
+        esp_err_t gerr = nvs_get_blob(handle, "custom_gif", &current_gif, &gif_size);
+        if (gerr == ESP_ERR_NVS_NOT_FOUND ||
+            (gerr == ESP_OK && (gif_size < 2 || current_gif.count > CLOCK_CUSTOM_GIF_MAX_FRAMES))) {
+            memset(&current_gif, 0, sizeof(current_gif));
+        } else if (gerr != ESP_OK) {
+            err = gerr;
+        }
+    }
     nvs_close(handle);
     if (err != ESP_OK) {
         return err;
@@ -162,6 +178,18 @@ static esp_err_t commit_update(const clock_config_t *old, const clock_config_t *
         }
         if (err == ESP_OK && old->chime_volume != config->chime_volume) {
             err = nvs_set_u8(handle, "chime_vol", config->chime_volume);
+        }
+        if (err == ESP_OK && old->night_brightness != config->night_brightness) {
+            err = nvs_set_u8(handle, "night_bright", config->night_brightness);
+        }
+        if (err == ESP_OK && old->digit_transition != config->digit_transition) {
+            err = nvs_set_u8(handle, "digit_trans", config->digit_transition);
+        }
+        if (err == ESP_OK && old->display_mode != config->display_mode) {
+            err = nvs_set_u8(handle, "disp_mode", config->display_mode);
+        }
+        if (err == ESP_OK && old->gif_scene != config->gif_scene) {
+            err = nvs_set_u8(handle, "gif_scene", config->gif_scene);
         }
         if (err == ESP_OK) {
             err = nvs_commit(handle);
@@ -242,6 +270,44 @@ esp_err_t clock_store_claim_alarms(const clock_config_t *expected, uint8_t candi
     if (err == ESP_OK) {
         *claimed = matching;
         *duration_seconds = duration;
+    }
+    xSemaphoreGive(write_lock);
+    return err;
+}
+
+void clock_store_get_gif(clock_custom_gif_t *out)
+{
+    if (!out) return;
+    xSemaphoreTake(state_lock, portMAX_DELAY);
+    *out = current_gif;
+    xSemaphoreGive(state_lock);
+}
+
+esp_err_t clock_store_set_gif(const clock_custom_gif_t *gif)
+{
+    if (!gif || gif->count > CLOCK_CUSTOM_GIF_MAX_FRAMES ||
+        (gif->count > 0 && (gif->fps < 1 || gif->fps > 25))) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    clock_custom_gif_t clean = {0};
+    clean.count = gif->count;
+    clean.fps = gif->count ? gif->fps : 0;
+    if (gif->count > 0) {
+        memcpy(clean.frames, gif->frames, (size_t)gif->count * sizeof(clock_frame_t));
+    }
+    size_t save_size = 2U + (size_t)clean.count * sizeof(clock_frame_t);
+    xSemaphoreTake(write_lock, portMAX_DELAY);
+    nvs_handle_t handle;
+    esp_err_t err = nvs_open("clock", NVS_READWRITE, &handle);
+    if (err == ESP_OK) {
+        err = nvs_set_blob(handle, "custom_gif", &clean, save_size);
+        if (err == ESP_OK) err = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (err == ESP_OK) {
+        xSemaphoreTake(state_lock, portMAX_DELAY);
+        current_gif = clean;
+        xSemaphoreGive(state_lock);
     }
     xSemaphoreGive(write_lock);
     return err;
