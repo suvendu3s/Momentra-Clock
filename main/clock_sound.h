@@ -28,3 +28,6 @@ bool clock_sound_magic_active(unsigned track, uint64_t elapsed_ms);
  * @return Frequency in Hz (0 for rest/silence or finished).
  */
 uint32_t clock_sound_magic_note(unsigned track, uint64_t elapsed_ms, bool *finished);
+
+/** Map 0-100 volume percentage to 8-bit LEDC PWM duty (0..256; 128 max for passive tone). */
+uint16_t clock_sound_pwm_duty(uint8_t volume_pct, bool passive_tone);

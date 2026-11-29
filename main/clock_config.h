@@ -54,6 +54,8 @@ typedef struct {
     uint8_t quiet_enabled;     /**< Silence scheduled, timer and feedback sounds at night. */
     uint8_t quiet_start_hour;  /**< Night quiet start hour, 0-23 (default 22 = 10 PM). */
     uint8_t quiet_end_hour;    /**< Night quiet end hour, 0-23 (default 8 = 8 AM). */
+    uint8_t alarm_volume;      /**< Alarm buzzer volume percentage, 0-100 (default 85). */
+    uint8_t chime_volume;      /**< Subtle volume for magic music, chimes, reminders, beeps, 0-100 (default 25). */
 } clock_config_t;
 
 /** Initialize *config with safe defaults, including disabled alarms.

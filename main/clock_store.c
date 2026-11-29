@@ -93,6 +93,8 @@ esp_err_t clock_store_init(void)
     if (err == ESP_OK) err = read_optional_u8(handle, "quiet_en", &current.quiet_enabled);
     if (err == ESP_OK) err = read_optional_u8(handle, "quiet_start", &current.quiet_start_hour);
     if (err == ESP_OK) err = read_optional_u8(handle, "quiet_end", &current.quiet_end_hour);
+    if (err == ESP_OK) err = read_optional_u8(handle, "alarm_vol", &current.alarm_volume);
+    if (err == ESP_OK) err = read_optional_u8(handle, "chime_vol", &current.chime_volume);
     nvs_close(handle);
     if (err != ESP_OK) {
         return err;
@@ -154,6 +156,12 @@ static esp_err_t commit_update(const clock_config_t *old, const clock_config_t *
         }
         if (err == ESP_OK && old->quiet_end_hour != config->quiet_end_hour) {
             err = nvs_set_u8(handle, "quiet_end", config->quiet_end_hour);
+        }
+        if (err == ESP_OK && old->alarm_volume != config->alarm_volume) {
+            err = nvs_set_u8(handle, "alarm_vol", config->alarm_volume);
+        }
+        if (err == ESP_OK && old->chime_volume != config->chime_volume) {
+            err = nvs_set_u8(handle, "chime_vol", config->chime_volume);
         }
         if (err == ESP_OK) {
             err = nvs_commit(handle);

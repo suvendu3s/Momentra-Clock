@@ -152,12 +152,13 @@ static void pwm_detach_gpio_low(bool *pwm_attached, uint32_t *last_freq, bool *p
     *previous_output = false;
 }
 
-/** Drive passive buzzer note via LEDC_TIMER_1 / LEDC_CHANNEL_1 (display owns timer/channel 0). */
-static void pwm_drive_note(bool *pwm_attached, uint32_t *last_freq, uint32_t freq_hz)
+/** Drive passive or active buzzer output with unified LEDC volume control. */
+static void pwm_drive_duty(bool *pwm_attached, uint32_t *last_freq, uint16_t *last_duty,
+                           uint32_t freq_hz, uint16_t duty)
 {
     if (CONFIG_CLOCK_PIN_BUZZER < 0) return;
     if (!*pwm_attached) {
-        uint32_t initial_freq = freq_hz > 0 ? freq_hz : 2000;
+        uint32_t initial_freq = freq_hz > 0 ? freq_hz : 20000;
         ledc_timer_config_t timer = {
             .speed_mode = LEDC_LOW_SPEED_MODE,
             .duty_resolution = LEDC_TIMER_8_BIT,
@@ -184,23 +185,52 @@ static void pwm_drive_note(bool *pwm_attached, uint32_t *last_freq, uint32_t fre
         }
         *pwm_attached = true;
         *last_freq = initial_freq;
+        *last_duty = 0;
     }
-    if (freq_hz > 0) {
-        if (freq_hz != *last_freq) {
-            esp_err_t err = ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_1, freq_hz);
-            if (err != ESP_OK) {
-                ESP_LOGW(TAG, "Buzzer PWM freq failed (%lu Hz): %s",
-                         (unsigned long)freq_hz, esp_err_to_name(err));
-                return;
-            }
-            *last_freq = freq_hz;
+    if (duty > 0 && freq_hz > 0 && freq_hz != *last_freq) {
+        esp_err_t err = ledc_set_freq(LEDC_LOW_SPEED_MODE, LEDC_TIMER_1, freq_hz);
+        if (err != ESP_OK) {
+            ESP_LOGW(TAG, "Buzzer PWM freq failed (%lu Hz): %s",
+                     (unsigned long)freq_hz, esp_err_to_name(err));
+            return;
         }
-        ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 128);
-        ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
-    } else {
-        ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, 0);
-        ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+        *last_freq = freq_hz;
     }
+    if (duty != *last_duty) {
+        ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
+        ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+        *last_duty = duty;
+    }
+}
+
+static void buzzer_apply(bool *pwm_attached, uint32_t *last_freq, uint16_t *last_duty,
+                         bool *previous_output, bool active, bool passive_tone,
+                         uint32_t freq_hz, uint8_t volume_pct)
+{
+    uint16_t duty = (active && (!passive_tone || freq_hz > 0))
+                        ? clock_sound_pwm_duty(volume_pct, passive_tone)
+                        : 0;
+    if (duty == 0) {
+        if (*pwm_attached) pwm_drive_duty(pwm_attached, last_freq, last_duty, 0, 0);
+        else if (*previous_output) {
+            buzzer_write(false);
+            *previous_output = false;
+        }
+        return;
+    }
+    if (!passive_tone && duty >= 256U) {
+        if (*pwm_attached) {
+            pwm_detach_gpio_low(pwm_attached, last_freq, previous_output);
+            *last_duty = 0;
+        }
+        if (!*previous_output) {
+            buzzer_write(true);
+            *previous_output = true;
+        }
+        return;
+    }
+    *previous_output = false;
+    pwm_drive_duty(pwm_attached, last_freq, last_duty, passive_tone ? freq_hz : 20000U, duty);
 }
 
 static int pick_magic_track(int requested, int last_track)
@@ -236,6 +266,7 @@ static void alarm_task(void *arg)
     int64_t magic_start = 0;
     bool pwm_attached = false;
     uint32_t last_pwm_freq = 0;
+    uint16_t last_pwm_duty = 0;
 
     while (true) {
         int64_t now = esp_timer_get_time();
@@ -253,6 +284,7 @@ static void alarm_task(void *arg)
             magic_manual = false;
             magic_track = -1;
             pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
+            last_pwm_duty = 0;
         }
 
         clock_config_t config;
@@ -330,10 +362,14 @@ static void alarm_task(void *arg)
 
         /* Priority: Alarm > Hourly Chime > Magic Music > Reminder > Feedback. */
         bool output = false;
+        bool passive_tone = false;
+        uint32_t tone_freq = 0;
+        uint8_t volume = config.chime_volume;
+
         if (now < sound_end) {
-            pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
             if (active_alarms) {
                 output = clock_sound_alarm((now - sound_start) / 1000);
+                volume = config.alarm_volume;
             } else {
                 output = clock_sound_chime(pattern, (now - sound_start) / 1000);
             }
@@ -345,33 +381,27 @@ static void alarm_task(void *arg)
                 magic_active = false;
                 magic_manual = false;
                 magic_track = -1;
-                pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
-                output = false;
             } else if (magic_pwm_active) {
-                pwm_drive_note(&pwm_attached, &last_pwm_freq, freq);
+                passive_tone = true;
+                tone_freq = freq;
+                output = freq > 0;
             } else {
-                pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
                 output = clock_sound_magic_active((unsigned)magic_track, elapsed_ms);
             }
+        } else if (!night_quiet && timers.reminder_state == TIMER_RINGING) {
+            output = clock_sound_reminder((now - reminder_start) / 1000);
         } else {
-            pwm_detach_gpio_low(&pwm_attached, &last_pwm_freq, &previous_output);
-            if (!night_quiet && timers.reminder_state == TIMER_RINGING) {
-                output = clock_sound_reminder((now - reminder_start) / 1000);
-            } else {
-                if (!config.feedback_enabled || night_quiet) {
-                    take_beep_request();
-                    feedback_end = 0;
-                } else if (now >= feedback_end && take_beep_request()) {
-                    feedback_end = now + 100000;
-                }
-                output = config.feedback_enabled && !night_quiet && now < feedback_end;
+            if (!config.feedback_enabled || night_quiet) {
+                take_beep_request();
+                feedback_end = 0;
+            } else if (now >= feedback_end && take_beep_request()) {
+                feedback_end = now + 100000;
             }
+            output = config.feedback_enabled && !night_quiet && now < feedback_end;
         }
         set_status(active_alarms != 0, active_alarms, magic_active, magic_track);
-        if (!pwm_attached && output != previous_output) {
-            buzzer_write(output);
-            previous_output = output;
-        }
+        buzzer_apply(&pwm_attached, &last_pwm_freq, &last_pwm_duty, &previous_output,
+                     output, passive_tone, tone_freq, volume);
         vTaskDelay(pdMS_TO_TICKS(magic_active ? 10 : active_alarms ? 25 : 50));
     }
 }

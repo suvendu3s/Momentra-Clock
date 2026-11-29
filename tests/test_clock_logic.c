@@ -371,6 +371,19 @@ int main(void)
     config.quiet_start_hour = 24;
     assert(!clock_config_valid(&config));
 
+    /* Per-category volume defaults, validation, and PWM duty curves */
+    clock_config_defaults(&config);
+    assert(config.alarm_volume == 85 && config.chime_volume == 25);
+    assert(clock_sound_pwm_duty(0, false) == 0 && clock_sound_pwm_duty(0, true) == 0);
+    assert(clock_sound_pwm_duty(25, true) == 8 && clock_sound_pwm_duty(100, true) == 128);
+    assert(clock_sound_pwm_duty(25, false) < clock_sound_pwm_duty(85, false));
+    assert(clock_sound_pwm_duty(100, false) == 256);
+    config.chime_volume = 101;
+    assert(!clock_config_valid(&config));
+    config.chime_volume = 25;
+    config.alarm_volume = 101;
+    assert(!clock_config_valid(&config));
+
     puts("clock logic tests passed");
     return 0;
 }

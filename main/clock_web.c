@@ -223,6 +223,7 @@ static esp_err_t settings_handler(httpd_req_t *req)
     int brightness, font, format, hourly, pattern, feedback = 0, blink = 0, animation = 0;
     int magic_enabled = 0, magic_pwm = 0;
     int quiet_enabled = 0, quiet_start_hour = 0, quiet_end_hour = 0;
+    int alarm_volume = 0, chime_volume = 0;
     if (!read_form(req, &form)) return json_error(req, "400 Bad Request", "invalid settings");
     bool has_feedback = clock_form_value(&form, "feedback_enabled") != NULL;
     bool has_blink = clock_form_value(&form, "colon_blink") != NULL;
@@ -232,10 +233,13 @@ static esp_err_t settings_handler(httpd_req_t *req)
     bool has_quiet_enabled = clock_form_value(&form, "quiet_enabled") != NULL;
     bool has_quiet_start = clock_form_value(&form, "quiet_start_hour") != NULL;
     bool has_quiet_end = clock_form_value(&form, "quiet_end_hour") != NULL;
+    bool has_alarm_vol = clock_form_value(&form, "alarm_volume") != NULL;
+    bool has_chime_vol = clock_form_value(&form, "chime_volume") != NULL;
     const char *timezone = clock_form_value(&form, "timezone_primary");
     if (form.count != 5U + has_feedback + has_blink + has_animation + (timezone != NULL) +
                       has_magic_enabled + has_magic_pwm +
-                      has_quiet_enabled + has_quiet_start + has_quiet_end ||
+                      has_quiet_enabled + has_quiet_start + has_quiet_end +
+                      has_alarm_vol + has_chime_vol ||
         !clock_form_int(&form, "brightness", 0, 100, &brightness) ||
         !clock_form_int(&form, "font", 0, CLOCK_FONT_COUNT - 1, &font) ||
         !clock_form_int(&form, "format_12h", 0, 1, &format) ||
@@ -250,7 +254,9 @@ static esp_err_t settings_handler(httpd_req_t *req)
         (has_magic_pwm && !clock_form_int(&form, "magic_pwm", 0, 1, &magic_pwm)) ||
         (has_quiet_enabled && !clock_form_int(&form, "quiet_enabled", 0, 1, &quiet_enabled)) ||
         (has_quiet_start && !clock_form_int(&form, "quiet_start_hour", 0, 23, &quiet_start_hour)) ||
-        (has_quiet_end && !clock_form_int(&form, "quiet_end_hour", 0, 23, &quiet_end_hour))) {
+        (has_quiet_end && !clock_form_int(&form, "quiet_end_hour", 0, 23, &quiet_end_hour)) ||
+        (has_alarm_vol && !clock_form_int(&form, "alarm_volume", 0, 100, &alarm_volume)) ||
+        (has_chime_vol && !clock_form_int(&form, "chime_volume", 0, 100, &chime_volume))) {
         return json_error(req, "400 Bad Request", "invalid settings");
     }
     clock_config_t old;
@@ -269,6 +275,8 @@ static esp_err_t settings_handler(httpd_req_t *req)
     if (has_quiet_enabled) updated.quiet_enabled = quiet_enabled;
     if (has_quiet_start) updated.quiet_start_hour = quiet_start_hour;
     if (has_quiet_end) updated.quiet_end_hour = quiet_end_hour;
+    if (has_alarm_vol) updated.alarm_volume = alarm_volume;
+    if (has_chime_vol) updated.chime_volume = chime_volume;
     if (timezone) {
         memset(updated.timezone_primary, 0, sizeof(updated.timezone_primary));
         strcpy(updated.timezone_primary, timezone);

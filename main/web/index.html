@@ -323,6 +323,7 @@ footer a{color:var(--accent)}
             <div class="pills" style="margin-top:0">
               <span id="magic-auto-pill" class="pill accent">Auto Music: On</span>
               <span id="magic-pwm-pill" class="pill">Mode: Active Rhythm</span>
+              <span id="volume-pill" class="pill">Vol: 25% · Alarm 85%</span>
               <span id="magic-now-pill" class="pill">Idle</span>
             </div>
           </section>
@@ -434,6 +435,14 @@ footer a{color:var(--accent)}
                     </label>
                     <label class="field">Quiet until
                       <select name="quiet_end_hour"></select>
+                    </label>
+                    <label class="field">
+                      <span class="range-row"><span>Music, chimes &amp; beeps volume</span><output id="chime-vol-value" class="tabular">--</output></span>
+                      <input name="chime_volume" type="range" min="0" max="100" required>
+                    </label>
+                    <label class="field">
+                      <span class="range-row"><span>Alarm volume</span><output id="alarm-vol-value" class="tabular">--</output></span>
+                      <input name="alarm_volume" type="range" min="0" max="100" required>
                     </label>
                     <div class="field full">Button sound feedback
                       <input type="hidden" name="feedback_enabled">
@@ -610,7 +619,11 @@ function pad(value) { return String(value).padStart(2, '0'); }
 function fill(form, values) {
   for (const [key, value] of Object.entries(values)) if (form.elements[key]) form.elements[key].value = value;
 }
-function brightnessLabel() { $('brightness-value').textContent = $('settings').elements.brightness.value + '%'; }
+function rangeLabels() {
+  for (const [k, out] of [['brightness', 'brightness-value'], ['chime_volume', 'chime-vol-value'], ['alarm_volume', 'alarm-vol-value']]) {
+    if ($(out) && $('settings').elements[k]) $(out).textContent = $('settings').elements[k].value + '%';
+  }
+}
 function setAttr(el, name, val) {
   if (el && typeof el.setAttribute === 'function') el.setAttribute(name, val);
 }
@@ -813,6 +826,7 @@ function renderStatus() {
   }
   if ($('magic-auto-pill')) $('magic-auto-pill').textContent = 'Auto Music: ' + (data.magic_enabled === 0 ? 'Off' : 'On');
   if ($('magic-pwm-pill')) $('magic-pwm-pill').textContent = data.magic_pwm ? 'Mode: Passive PWM' : 'Mode: Active Rhythm';
+  if ($('volume-pill')) $('volume-pill').textContent = 'Vol: ' + (data.chime_volume ?? 25) + '% · Alarm ' + (data.alarm_volume ?? 85) + '%';
   const mp = Boolean(data.magic_playing);
   if ($('sb-magic-badge')) $('sb-magic-badge').hidden = !mp;
   if ($('magic-stop-ov')) $('magic-stop-ov').hidden = !mp;
@@ -898,9 +912,10 @@ function playSynth(trackIdx, pwm) {
     const [freq, dur] = notes[i++];
     if (freq > 0) {
       const osc = synthCtx.createOscillator(), g = synthCtx.createGain();
+      const vol = Math.max(0.02, Math.min(1, Number($('settings').elements.chime_volume?.value ?? data?.chime_volume ?? 25) / 100));
       osc.type = pwm ? 'triangle' : 'square';
       osc.frequency.value = pwm ? freq : 2700;
-      g.gain.value = pwm ? 0.1 : 0.05;
+      g.gain.value = (pwm ? 0.14 : 0.08) * vol;
       osc.connect(g); g.connect(synthCtx.destination);
       osc.start(); osc.stop(synthCtx.currentTime + Math.max(0.04, (dur - 40) / 1000));
       synthOsc = osc;
@@ -959,9 +974,10 @@ async function refresh() {
     if (!populated || !settingsDirty) {
       fill($('settings'), {...data, magic_enabled: data.magic_enabled ?? 1, magic_pwm: data.magic_pwm ?? 0,
         quiet_enabled: data.quiet_enabled ?? 1, quiet_start_hour: data.quiet_start_hour ?? 22, quiet_end_hour: data.quiet_end_hour ?? 8,
+        alarm_volume: data.alarm_volume ?? 85, chime_volume: data.chime_volume ?? 25,
         format_12h: data.timezone_secondary_enabled ? 0 : data.format_12h,
         font: data.font >= 2 && data.font <= 4 ? 0 : data.font});
-      brightnessLabel();
+      rangeLabels();
       renderFeedback();
     }
     if (!populated) {
@@ -1060,7 +1076,9 @@ $('settings').oninput = () => { settingsDirty = true; };
 $('settings').onchange = () => { settingsDirty = true; };
 $('alarm').oninput = () => { alarmDirty = true; };
 $('alarm').onchange = () => { alarmDirty = true; };
-$('settings').elements.brightness.oninput = () => { brightnessLabel(); settingsDirty = true; };
+for (const k of ['brightness', 'chime_volume', 'alarm_volume']) {
+  $('settings').elements[k].oninput = () => { rangeLabels(); settingsDirty = true; };
+}
 $('feedback-toggle').onclick = () => {
   const field = $('settings').elements.feedback_enabled;
   field.value = field.value === '1' ? '0' : '1';

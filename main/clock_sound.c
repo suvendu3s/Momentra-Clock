@@ -158,3 +158,15 @@ uint32_t clock_sound_magic_note(unsigned track, uint64_t elapsed_ms, bool *finis
     if (finished) *finished = !active;
     return active ? freq : 0;
 }
+
+uint16_t clock_sound_pwm_duty(uint8_t volume_pct, bool passive_tone)
+{
+    if (volume_pct == 0) return 0;
+    uint32_t v = volume_pct > 100 ? 100 : volume_pct;
+    if (passive_tone) {
+        uint16_t duty = (uint16_t)((v * v * 128U) / 10000U);
+        return duty < 2U ? 2U : duty;
+    }
+    if (v >= 100U) return 256U;
+    return (uint16_t)(36U + (v * 219U) / 100U);
+}
