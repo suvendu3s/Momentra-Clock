@@ -404,7 +404,7 @@ int main(void)
         fx_a = base7;
         fx_b = base7;
         clock_render_seconds(&fx_a, 10, 0, false, eff, 7, sep7);
-        clock_render_seconds(&fx_b, 27, 500, false, eff, 7, sep7);
+        clock_render_seconds(&fx_b, 16, 250, false, eff, 7, sep7);
         assert(memcmp(&fx_a, &base7, sizeof(base7)) != 0);
         assert(memcmp(&fx_a, &fx_b, sizeof(fx_a)) != 0);
     }
