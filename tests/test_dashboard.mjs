@@ -48,7 +48,7 @@ async function verifyDashboard(label, html) {
       return Promise.resolve({ok: true, json: async () => ({ok: true})});
     },
   };
-  runInNewContext(script + '\nglobalThis.setStatusForTest = value => { data = value; renderStatus(); };', context);
+  runInNewContext(script + '\nglobalThis.setStatusForTest = value => { data = value; renderStatus(); }; globalThis.parseGifForTest = parseGifFrames;', context);
 
   const form = element('second-zone');
   form.elements.timezone_secondary.value = 'America/New_York';
@@ -65,7 +65,7 @@ async function verifyDashboard(label, html) {
   assert.equal(requests[0].options.body.get('timezone_secondary_enabled'), '1');
 
   const status = {
-    firmware_version: '1.6.0', timezone_primary: 'Asia/Kolkata', timezone_secondary_enabled: 1,
+    firmware_version: '1.6.2', timezone_primary: 'Asia/Kolkata', timezone_secondary_enabled: 1,
     format_12h: 1, quiet_enabled: 1, quiet_start_hour: 22, quiet_end_hour: 8, night_quiet_active: true,
     alarm_volume: 85, chime_volume: 25, night_brightness: 5, digit_transition: 1,
     display_mode: 1, gif_scene: 0, custom_gif_frames: 6,
@@ -74,7 +74,7 @@ async function verifyDashboard(label, html) {
   };
   context.setStatusForTest(status);
   const settings = element('settings');
-  assert.equal(element('firmware-version').textContent, '1.6.0');
+  assert.equal(element('firmware-version').textContent, '1.6.2');
   assert.equal(settings.elements.format_12h.value, '0');
   assert.equal(settings.elements.format_12h.disabled, true);
   assert.equal(element('night-quiet-pill').textContent, 'Night Quiet: 10 PM–8 AM (Muted)');
@@ -132,6 +132,19 @@ async function verifyDashboard(label, html) {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests[4].path, '/api/sound/test');
   assert.equal(requests[4].options.body.get('stop'), '1');
+
+  // Verify pure-JS GIF89a decoder extracts multiple distinct animated frames cleanly over plain HTTP
+  const miniGif = new Uint8Array([
+    0x47,0x49,0x46,0x38,0x39,0x61, 2,0, 2,0, 0x80,0,0,
+    0,0,0, 255,255,255,
+    0x21,0xf9,0x04,0x08, 10,0,0,0, 0x2c, 0,0,0,0, 2,0,2,0, 0, 2, 3, 0x04,0x80,0x02, 0,
+    0x21,0xf9,0x04,0x08, 10,0,0,0, 0x2c, 0,0,0,0, 2,0,2,0, 0, 2, 3, 0x4c,0x92,0x02, 0,
+    0x3b,
+  ]);
+  const parsed = context.parseGifForTest(miniGif);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0][0], 0);
+  assert.equal(parsed[1][0], 255);
 }
 
 await verifyDashboard('raw index.html', rawHtml);

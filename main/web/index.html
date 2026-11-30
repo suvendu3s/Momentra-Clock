@@ -1260,28 +1260,133 @@ function drawGifPreview() {
   const th = Number($('gif-thresh').value || 128), f = gifLuma[gifTick % gifLuma.length];
   paintLeds($('gif-preview'), (x, y) => f[y * 32 + x] >= th, 85, 8);
 }
+function parseGifFrames(u8) {
+  if (u8.length < 13 || u8[0] !== 0x47 || u8[1] !== 0x49 || u8[2] !== 0x46) return null;
+  const u16 = p => u8[p] | (u8[p + 1] << 8);
+  const gw = u16(6), gh = u16(8), gPack = u8[10];
+  let p = 13, gct = null;
+  if (gPack & 0x80) { const n = 3 * (1 << ((gPack & 7) + 1)); gct = u8.slice(p, p + n); p += n; }
+  const comp = new Uint8ClampedArray(gw * gh * 4);
+  let disp = 0, trans = -1, prevSnap = null;
+  const frames = [];
+  const lzw = (minCs, start) => {
+    const clear = 1 << minCs, eoi = clear + 1;
+    let cs = minCs + 1, dict = [], bits = 0, bitCnt = 0, pos = start, blockLen = -1, bIdx = 0;
+    const reset = () => { cs = minCs + 1; dict = []; for (let i = 0; i < clear; i++) dict[i] = [i]; dict[clear] = []; dict[eoi] = []; };
+    const nextCode = () => {
+      while (bitCnt < cs) {
+        if (blockLen < 0 || bIdx >= blockLen) {
+          blockLen = pos < u8.length ? u8[pos++] : 0;
+          if (!blockLen) return -1;
+          bIdx = 0;
+        }
+        bits |= (u8[pos++] || 0) << bitCnt;
+        bitCnt += 8; bIdx++;
+      }
+      const code = bits & ((1 << cs) - 1);
+      bits >>= cs; bitCnt -= cs;
+      return code;
+    };
+    reset();
+    const out = [];
+    let old = -1;
+    while (true) {
+      const code = nextCode();
+      if (code < 0 || code === eoi) break;
+      if (code === clear) { reset(); old = -1; continue; }
+      let entry;
+      if (code < dict.length) entry = dict[code];
+      else if (code === dict.length && old >= 0) entry = dict[old].concat(dict[old][0]);
+      else break;
+      for (let i = 0; i < entry.length; i++) out.push(entry[i]);
+      if (old >= 0 && dict.length < 4096) {
+        dict.push(dict[old].concat(entry[0]));
+        if (dict.length === (1 << cs) && cs < 12) cs++;
+      }
+      old = code;
+    }
+    if (blockLen > 0) {
+      pos += (blockLen - bIdx);
+      while (pos < u8.length) { const sz = u8[pos++]; if (!sz) break; pos += sz; }
+    }
+    return {out, next: pos};
+  };
+  while (p < u8.length) {
+    const b = u8[p++];
+    if (b === 0x3b) break;
+    if (b === 0x21) {
+      const lbl = u8[p++];
+      if (lbl === 0xf9 && u8[p] === 4) {
+        const gp = u8[p + 1]; disp = (gp >> 2) & 7;
+        trans = (gp & 1) ? u8[p + 4] : -1;
+        p += 6;
+      } else {
+        while (p < u8.length) { const sz = u8[p++]; if (!sz) break; p += sz; }
+      }
+    } else if (b === 0x2c) {
+      if (frames.length >= 24) break;
+      const fx = u16(p), fy = u16(p + 2), fw = u16(p + 4), fh = u16(p + 6), fp = u8[p + 8];
+      p += 9;
+      let ct = gct;
+      if (fp & 0x80) { const n = 3 * (1 << ((fp & 7) + 1)); ct = u8.slice(p, p + n); p += n; }
+      const minCs = u8[p++], res = lzw(minCs, p); p = res.next;
+      if (disp === 3) prevSnap = comp.slice();
+      const interlace = !!(fp & 0x40);
+      const rowMap = r => {
+        if (!interlace) return r;
+        let row = 0;
+        for (const [st, step] of [[0,8],[4,8],[2,4],[1,2]]) {
+          const cnt = Math.ceil(Math.max(0, fh - st) / step);
+          if (r < row + cnt) return st + (r - row) * step;
+          row += cnt;
+        }
+        return r;
+      };
+      for (let i = 0; i < res.out.length && i < fw * fh; i++) {
+        const ci = res.out[i];
+        if (ci === trans || !ct) continue;
+        const x = fx + (i % fw), y = fy + rowMap(Math.floor(i / fw));
+        if (x < gw && y < gh) {
+          const o = (y * gw + x) * 4;
+          comp[o] = ct[ci * 3]; comp[o + 1] = ct[ci * 3 + 1]; comp[o + 2] = ct[ci * 3 + 2]; comp[o + 3] = 255;
+        }
+      }
+      const luma = new Uint8Array(512);
+      for (let y = 0; y < 16; y++) {
+        const sy0 = Math.floor(y * gh / 16), sy1 = Math.max(sy0 + 1, Math.floor((y + 1) * gh / 16));
+        for (let x = 0; x < 32; x++) {
+          const sx0 = Math.floor(x * gw / 32), sx1 = Math.max(sx0 + 1, Math.floor((x + 1) * gw / 32));
+          let sum = 0, cnt = 0;
+          for (let sy = sy0; sy < sy1; sy++) for (let sx = sx0; sx < sx1; sx++) {
+            const o = (sy * gw + sx) * 4, a = comp[o + 3] / 255;
+            sum += (0.3 * comp[o] + 0.59 * comp[o + 1] + 0.11 * comp[o + 2]) * a;
+            cnt++;
+          }
+          luma[y * 32 + x] = Math.round(sum / (cnt || 1));
+        }
+      }
+      frames.push(luma);
+      if (disp === 2) {
+        for (let yy = fy; yy < fy + fh && yy < gh; yy++)
+          for (let xx = fx; xx < fx + fw && xx < gw; xx++) comp.fill(0, (yy * gw + xx) * 4, (yy * gw + xx) * 4 + 4);
+      } else if (disp === 3 && prevSnap) comp.set(prevSnap);
+      disp = 0; trans = -1;
+    } else break;
+  }
+  return frames;
+}
 async function decodeGifFile(file) {
-  const buf = await file.arrayBuffer(), frames = [];
-  const c = document.createElement('canvas'); c.width = 32; c.height = 16;
-  const cx = c.getContext('2d', {willReadFrequently: true});
-  const grab = img => {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let frames = parseGifFrames(buf) || [];
+  if (!frames.length && typeof createImageBitmap === 'function') {
+    const c = document.createElement('canvas'); c.width = 32; c.height = 16;
+    const cx = c.getContext('2d', {willReadFrequently: true});
+    const bmp = await createImageBitmap(file);
     cx.fillStyle = '#000'; cx.fillRect(0, 0, 32, 16);
-    cx.drawImage(img, 0, 0, 32, 16);
+    cx.drawImage(bmp, 0, 0, 32, 16); bmp.close();
     const d = cx.getImageData(0, 0, 32, 16).data, out = new Uint8Array(512);
     for (let i = 0; i < 512; i++) out[i] = Math.round((0.3 * d[i*4] + 0.59 * d[i*4+1] + 0.11 * d[i*4+2]) * (d[i*4+3] / 255));
-    return out;
-  };
-  if (typeof ImageDecoder !== 'undefined') {
-    try {
-      const dec = new ImageDecoder({data: buf, type: file.type || 'image/gif'});
-      await dec.tracks.ready;
-      const n = Math.min(24, dec.tracks.selectedTrack ? dec.tracks.selectedTrack.frameCount : 1);
-      for (let i = 0; i < n; i++) { const r = await dec.decode({frameIndex: i}); frames.push(grab(r.image)); r.image.close(); }
-      dec.close();
-    } catch {}
-  }
-  if (!frames.length && typeof createImageBitmap === 'function') {
-    const bmp = await createImageBitmap(file); frames.push(grab(bmp)); bmp.close();
+    frames = [out];
   }
   gifLuma = frames; gifTick = 0;
   if ($('gif-upload')) $('gif-upload').disabled = !frames.length;
